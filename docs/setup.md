@@ -71,6 +71,13 @@ What happens during build:
 
 To rebuild shaders after editing `.vert` or `.frag` files, re-run `cmake --build build`.
 
+**Verifying a change.** There is no automated test suite.
+`tools/verify/run-app.ps1` launches the app, drives it with a scripted
+step list (resize, clicks, ImGui toggles), takes screenshots and fails on
+any validation-layer line. `tools/verify/diff-shots.py` pixel-compares
+two screenshots. Use `-StartPaused` (`RENDERER_START_PAUSED=1`) for
+deterministic before/after frames. See `tools/verify/README.md`.
+
 ---
 
 ## 5. Project structure
@@ -98,6 +105,9 @@ vulkan-gpu-pipeline/
 │       │                      VulkanIrradiancePipeline, VulkanPrefilterPipeline,
 │       │                      VulkanBRDFLutPipeline
 │       ├── platform/          VulkanSurface
+│       ├── raytracing/        VulkanAccelerationStructure (BLAS/TLAS), VulkanRtImage,
+│       │                      RayTracingDescriptor, VulkanRayTracingPipeline,
+│       │                      RayTracingFunctions
 │       ├── renderpass/        VulkanRenderPass, VulkanFramebuffer, VulkanDepthBuffer,
 │       │                      VulkanShadowMap, VulkanSceneColorTarget
 │       ├── resource/          ShaderLoader, ObjLoader
@@ -107,8 +117,11 @@ vulkan-gpu-pipeline/
 │                              cullingCoarse.comp, shadow.vert, fullscreenTriangle.vert,
 │                              envCapture.frag, skybox.frag, irradianceConvolve.frag,
 │                              prefilterEnv.frag, brdfLUT.frag, sortInstances.comp, 
-│                              triangle_refractive.frag)
+│                              triangle_refractive.frag, rtDebug.rgen/rmiss/rchit,
+│                              rtShadow.rgen/rmiss/rchit, rtShadowOcclusion.rmiss)
 ├── src/                       Implementation (.cpp), mirrors include/
+├── tools/verify/              run-app.ps1 (scripted run + screenshots + validation
+│                              check), diff-shots.py (pixel diff) - see its README
 └── third_party/               GLFW, GLM, ImGui, stb, tinyobjloader
 ```
 

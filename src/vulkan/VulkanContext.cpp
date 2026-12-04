@@ -8,12 +8,21 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
 void VulkanContext::init(GLFWwindow* window)
 {
     window_ = window;
+
+    // RENDERER_START_PAUSED=1 freezes the grid spin from the first frame,
+    // so two runs render the same image - used by tools/verify/ for
+    // pixel-exact before/after comparisons. Same as pressing the pause
+    // key immediately; unset = normal startup.
+    if (const char* v = std::getenv("RENDERER_START_PAUSED"); v && std::strcmp(v, "1") == 0)
+        spinPaused_ = true;
 
     initCore();
     initSceneData();
