@@ -951,6 +951,30 @@ void FrameRenderer::init(VulkanContext& ctx)
             float shadowBias = context->shadowBias();
             if (ImGui::SliderFloat("Shadow Bias", &shadowBias, 0.0001f, 0.02f, "%.4f"))
                 context->setShadowBias(shadowBias);
+
+            // Phase 25 - shadow technique. "Ray traced" replaces the
+            // shadow-map term with one hard RT shadow ray per pixel,
+            // falling back to the shadow map where RT and raster disagree
+            // about the visible surface (see pbr.glsl sceneShadow()).
+            {
+                const bool available = context->rtShadowsAvailable();
+                int mode = (available && context->rtShadowsEnabled()) ? 1 : 0;
+                const char* modes[] = { "Shadow map", "Ray traced" };
+                if (!available)
+                    ImGui::BeginDisabled();
+                if (ImGui::Combo("Shadows", &mode, modes, IM_ARRAYSIZE(modes)))
+                    context->setRtShadowsEnabled(mode == 1);
+                if (!available)
+                {
+                    ImGui::EndDisabled();
+                    if (context->device().rayTracingForceDisabled())
+                        ImGui::TextWrapped("Ray tracing disabled (RENDERER_DISABLE_RT=1)");
+                    else if (!context->rtReady())
+                        ImGui::TextWrapped("Ray tracing not supported on %s", context->device().deviceName());
+                    else
+                        ImGui::TextWrapped("RT shadows unavailable (push constant limit)");
+                }
+            }
             ImGui::End();
 
             // Milestone 1 verification: the grid's silhouette (from the
@@ -975,6 +999,11 @@ void FrameRenderer::init(VulkanContext& ctx)
                 if (rtDebug)
                 {
                     ImGui::Text("TLAS instances: %u", context->tlas().lastInstanceCount());
+                    // Phase 25 - with RT shadows on, the shadow pipeline
+                    // owns the RT image (it's what raster reads), so this
+                    // view shows that buffer instead of instance colors.
+                    if (rtShadowsActive())
+                        ImGui::TextWrapped("Showing RT shadow buffer (R = lit, G = distance)");
 
                     // Fit to the panel width at the Viewport's aspect ratio.
                     VkExtent2D ext = context->rtImage().extent();

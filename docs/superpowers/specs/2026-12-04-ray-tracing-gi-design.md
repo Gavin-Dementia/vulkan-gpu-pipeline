@@ -1,7 +1,7 @@
 # Ray-Traced Global Illumination — Design
 
 Date: 2026-12-04
-Status: Approved 2026-12-04. Phase 24 implemented (see `docs/roadmap.md`); Phases 25-27 not started
+Status: Approved 2026-12-04. Phases 24-25 implemented (see `docs/roadmap.md`); Phases 26-27 not started
 
 ## Intent
 

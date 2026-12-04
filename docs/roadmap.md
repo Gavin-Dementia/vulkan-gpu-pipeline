@@ -1138,6 +1138,38 @@ yet. See `docs/TECHNICAL_NOTES.md` §48 for the full design.
 
 ---
 
+## Phase 25 — Ray-Traced Shadows
+
+**Status: Complete**
+
+A runtime "Shadows: Shadow map / Ray traced" combo in the "Lighting"
+window (default Shadow map). See `docs/TECHNICAL_NOTES.md` §49 for the
+full design.
+
+- Second RT pipeline (`shaders/rtShadow.rgen` / `.rmiss` /
+  `rtShadowOcclusion.rmiss` / `.rchit`): a primary camera ray per pixel
+  (closest-hit returns hit distance + face normal, reading the triangle
+  through a per-LOD device-address geometry table), then one hard shadow
+  ray toward the light. RT image: R = visibility, G = hit distance.
+- `pbr.glsl`'s `sceneShadow()` uses RT visibility only where G agrees
+  with the fragment's own camera distance, and falls back to
+  `calcShadow()` elsewhere (LOD1/LOD2 silhouettes, sky). Both lit
+  fragment shaders use it.
+- Infrastructure changes: `VulkanRayTracingPipeline` takes N miss shaders
+  + a push-constant size; `instanceCustomIndex` carries the BLAS LOD in
+  bits 16–17; the RT image is allocated even without RT and bound as IBL
+  set binding 3; toggle in the free `SceneData.shadowParams.w`.
+- Verified: default mode pixel-identical to the pre-Phase-25 build;
+  shadows don't move when switching to Ray traced (hard edges, plus
+  self-shadowing the shadow map's bias hides); LOD2-forced silhouettes
+  clean; projectile casts/receives; resize with RT shadows on;
+  `RENDERER_DISABLE_RT=1` greys the option out; both RT views on at once.
+  0 validation errors throughout. RT pass: ~0.15–0.17 ms.
+- Limitation: hard shadows only (one ray, directional light); soft
+  shadows are deferred to the denoising work (Phase 27).
+
+---
+
 ## Open / not yet started
 
 No open feature/bug items currently tracked. The last one (LOD1/LOD2 had
@@ -1147,7 +1179,7 @@ history.
 
 ### Next direction — ray-traced global illumination
 
-**Status: In progress — Phase 24 complete, Phases 25-27 planned** (design:
+**Status: In progress — Phases 24-25 complete, Phases 26-27 planned** (design:
 `docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`)
 
 The only indirect light today is Phase 15's IBL. It is sky light only,
@@ -1163,8 +1195,9 @@ behind a toggle for A/B comparison.
 
 - **Phase 24 — RT infrastructure + RT Debug view** (Complete — see its
   own entry above).
-- **Phase 25 — RT shadows** (Planned): primary rays + shadow ray toward
-  the directional light, A/B against the existing shadow map.
+- **Phase 25 — RT shadows** (Complete — see its own entry above):
+  primary rays + shadow ray toward the directional light, A/B against
+  the existing shadow map.
 - **Phase 26 — One-bounce diffuse GI** (Planned): replaces the
   irradiance-cubemap diffuse ambient term; adds a ground plane (optionally
   colored walls) so bounce light is actually visible.

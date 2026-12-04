@@ -43,10 +43,13 @@ Application                     — input polling, deltaTime, world-sim tick
                 │                     two-stage GPU culling" below)
                 ├── RayTracingPass   [RayTracing stage, Phase 24, outside
                 │                     any render pass; skipped unless RT is
-                │                     available AND "RT Debug" is on] —
-                │                     per-frame TLAS rebuild + one camera
-                │                     ray per pixel into the RT output
-                │                     image (see "Ray tracing" below)
+                │                     available AND ("RT Debug" is on OR
+                │                     Shadows = Ray traced)] — per-frame
+                │                     TLAS rebuild + one camera ray per
+                │                     pixel into the RT output image; in
+                │                     RT-shadows mode (Phase 25) also one
+                │                     shadow ray per hit (see "Ray tracing"
+                │                     below)
                 ├── ShadowPass       [Shadow stage, own render pass +
                 │                     fixed-resolution framebuffer] —
                 │                     depth-only draw of all instances
@@ -351,7 +354,8 @@ approximation, completing the ambient term):**
 - `IBLDescriptor` (`include/vulkan/descriptor/IBLDescriptor.h`, new, 3
   bindings: irradiance cubemap / prefiltered cubemap / BRDF LUT)
   replaces the single-binding `irradianceDescriptor_` as `pipeline_`'s
-  set 1 entirely.
+  set 1 entirely. (Phase 25 added binding 3, the RT output image - see
+  "Ray tracing".)
 - `VulkanCubemap` fixed a real, previously-silent sampler bug in the
   process of gaining mip support: `minLod`/`maxLod` were never set
   (zero-initialized to 0), which clamps every sampled LOD to mip 0
@@ -964,12 +968,13 @@ Phase 23 entry has the milestone-by-milestone summary.
 
 ---
 
-### Ray tracing (Phase 24: infrastructure + RT Debug view)
+### Ray tracing (Phase 24: infrastructure + RT Debug view; Phase 25: RT shadows)
 
 First step of the ray-traced GI direction (`roadmap.md`, "Next
 direction"; design in
 `docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`). Phase 24
-only builds the plumbing and a debug view; nothing lit by RT yet.
+builds the plumbing and a debug view; Phase 25 adds ray-traced hard
+shadows as a runtime alternative to the shadow map.
 
 - **Device selection** (`VulkanDevice`): physical devices are scored
   (discrete +1000, full RT support +500) instead of taking the first
@@ -992,28 +997,58 @@ only builds the plumbing and a debug view; nothing lit by RT yet.
   `VulkanContext::buildRtInstances()` produces the instance list from the
   same CPU state that feeds `objectBuffer_`: every grid instance uses
   **LOD0's** BLAS with `translate(instanceCurrentPositions_[i]) *
-  rotateY(spinAngle_)`; the projectile (while active) uses LOD2's BLAS
-  with `instanceCustomIndex = OBJECT_COUNT`.
-- **Pipeline** (`VulkanRayTracingPipeline`): raygen / miss / closest-hit
-  with an SBT (one record per region, regions on
-  `shaderGroupBaseAlignment`). Set 0 is `RayTracingDescriptor` (binding 0
-  TLAS, binding 1 storage image), one set per frame slot. Camera comes in
-  as a 128-byte `RtCameraPush {invView, invProj}`.
+  rotateY(spinAngle_)`; the projectile (while active) uses LOD2's BLAS.
+  `instanceCustomIndex` bits 0–15 = object index (grid 0..342,
+  projectile `OBJECT_COUNT` = 343), bits 16–17 = BLAS LOD (Phase 25).
+- **Pipeline** (`VulkanRayTracingPipeline`): one raygen, N miss shaders,
+  one closest-hit group, with an SBT (each record padded to
+  `shaderGroupBaseAlignment`; the miss region is N records at that
+  stride). Set 0 is `RayTracingDescriptor` (binding 0 TLAS, binding 1
+  storage image, binding 2 geometry table), one set per frame slot. The
+  push range is RAYGEN-only and sized per pipeline: `RtCameraPush
+  {invView, invProj}` (128 B, RT Debug) or `RtShadowPush {invView,
+  invProj, lightDir}` (144 B, RT shadows).
+- **Geometry table** (`rtGeometryTable_`, Phase 25): 3 ×
+  `RtGeometryEntry {vertexAddr, indexAddr}`, one per LOD, HOST_VISIBLE |
+  HOST_COHERENT, written once. Closest-hit picks the entry by the LOD in
+  `instanceCustomIndex` and reads triangle vertices through
+  `GL_EXT_buffer_reference` (addresses as `uvec2`, so no `shaderInt64`).
 - **Output** (`VulkanRtImage`): RGBA16F, always sized to
-  `sceneColorTarget_` (recreated in `resizeSceneTarget()`). Created
-  cleared and in `SHADER_READ_ONLY_OPTIMAL`, so ImGui can sample it even
+  `sceneColorTarget_` (recreated in `resizeSceneTarget()`). Since Phase
+  25 it is created **unconditionally** in `initEnvironment()` — even
+  without RT — because it is also `IBLDescriptor`'s set 1 binding 3
+  (`rtShadowImage` in `pbr.glsl`), which every lit fragment shader binds.
+  `resizeSceneTarget()` recreates it and rewrites that binding. Created
+  cleared and in `SHADER_READ_ONLY_OPTIMAL`, so it's valid to sample even
   on frames where the RT pass doesn't run.
 - **Frame**: `FrameRenderer::recordRayTracingPass()` runs between
   Compute and Shadow: TLAS build → AS barrier → image to `GENERAL` →
   `RayTracingPass` (bind, push, `vkCmdTraceRaysKHR`) → image back to
   `SHADER_READ_ONLY_OPTIMAL`. It records nothing unless `rtReady() &&
-  rtDebugEnabled()` (default off), so by default rendering is unchanged.
-- **UI**: "RT Debug" window (docked with the other debug tabs) — toggle,
-  TLAS instance count, and the RT image at the Viewport's aspect ratio.
-  Debug shaders (`shaders/rtDebug.*`) color each instance by a hash of
-  `gl_InstanceCustomIndexEXT`, projectile white.
+  (rtDebugEnabled() || rtShadowsActive())` (both default off), so by
+  default rendering is unchanged. With RT shadows active the shadow
+  pipeline is bound (it takes precedence over RT Debug).
+- **RT shadows** (Phase 25, `shaders/rtShadow*.r*`): raygen traces a
+  primary ray (closest-hit returns hit distance + world-space face
+  normal; miss 0 returns t = −1), then one hard shadow ray toward
+  `-lightDir` (`TERMINATE_ON_FIRST_HIT | SKIP_CLOSEST_HIT`, miss 1 marks
+  it lit). Image: R = visibility (1 lit / 0 occluded), G = primary hit
+  distance. `SceneData.shadowParams.w = 1` tells `pbr.glsl`'s
+  `sceneShadow()` to `texelFetch` it at `gl_FragCoord` and use R only
+  where G agrees with the fragment's own camera distance (tolerance
+  `0.02·d + 0.05`); otherwise — LOD1/LOD2 silhouettes the LOD0 TLAS
+  doesn't match, sky pixels — it falls back to `calcShadow()`. Created
+  only when `maxPushConstantsSize >= 144` (`rtShadowsAvailable()`).
+- **UI**: "Lighting" window "Shadows" combo (Shadow map / Ray traced;
+  greyed out with a reason when RT shadows are unavailable). "RT Debug"
+  window (docked with the other debug tabs) — toggle, TLAS instance
+  count, and the RT image at the Viewport's aspect ratio. Debug shaders
+  (`shaders/rtDebug.*`) color each instance by a hash of the object index
+  (`gl_InstanceCustomIndexEXT & 0xFFFF`), projectile white; with RT
+  shadows on it shows the shadow buffer instead (captioned).
 
-See `TECHNICAL_NOTES.md` §48 for the reasoning behind these choices.
+See `TECHNICAL_NOTES.md` §48 (infrastructure) and §49 (RT shadows) for
+the reasoning behind these choices.
 
 ## Current Dependency Graph
 
@@ -1053,9 +1088,11 @@ Application
     │     (shadow pass's light-frustum-culled instance set, same shape as a
     │      single LOD's {VisibleInstanceBuffer, IndirectDrawBuffer} - see
     │      "Light-frustum culling for the shadow pass" module notes)
-    ├── blas_[3] / tlas_ / rtImage_ / rtDescriptor_ / rtDebugPipeline_ (Phase 24 -
-    │     only created when VulkanDevice::rayTracingSupported(); see "Ray
-    │     tracing" module notes)
+    ├── blas_[3] / tlas_ / rtDescriptor_ / rtDebugPipeline_ / rtShadowPipeline_ /
+    │     rtGeometryTable_ (Phase 24/25 - only created when
+    │     VulkanDevice::rayTracingSupported(); see "Ray tracing" module notes)
+    ├── rtImage_ (RT output image - created unconditionally since Phase 25,
+    │     because it is also iblDescriptor_'s set 1 binding 3)
     ├── computePipelineCoarse_ / clusterBuffer_ / clusterVisibleCameraBuffer_ /
     │     clusterVisibleLightBuffer_ (hierarchical culling's coarse pass -
     │     64 clusters, re-uploaded every frame like ObjectBuffer - see
@@ -1073,8 +1110,9 @@ Application
     │     irradiance cubemap, see "Image-Based Lighting" module notes)
     ├── prefilteredCubemap_ / brdfLut_ / iblDescriptor_ (IBL Milestone 3 -
     │     baked-once specular-prefiltered mip-chain cubemap + BRDF LUT,
-    │     bundled with irradianceCubemap_ into the 3-binding
-    │     iblDescriptor_ bound as pipeline_'s set 1 - IBL is now complete)
+    │     bundled with irradianceCubemap_ into iblDescriptor_ bound as
+    │     pipeline_'s set 1 - IBL is now complete; Phase 25 added binding 3,
+    │     rtImage_, for RT shadows)
     ├── sceneDataBuffer_ (shared UBO: light direction/color/intensity, camera pos,
     │     lightViewProj, shadow bias — bound at binding 2 on both descriptor_ and
     │     projectileDescriptor_, now also read by the vertex stage)
@@ -1200,11 +1238,14 @@ Write timestamp 1 (BOTTOM_OF_PIPE) — closes the Culling interval
         │
 Memory Barrier (SHADER_WRITE → VERTEX_ATTRIBUTE_READ | INDIRECT_COMMAND_READ)
         │
-if rtReady() && rtDebugEnabled(): recordRayTracingPass() (Phase 24) —
+if rtReady() && (rtDebugEnabled() || rtShadowsActive()):
+   recordRayTracingPass() (Phase 24/25) —
    VulkanTlas::recordBuild(slot, buildRtInstances()) → barrier
    (AS_BUILD write → RAY_TRACING_SHADER read) → RT image UNDEFINED →
-   GENERAL → RayTracingPass: bind RT pipeline + slot's set, push
-   {invView, invProj}, vkCmdTraceRaysKHR → RT image → SHADER_READ_ONLY
+   GENERAL → RayTracingPass: bind RT pipeline (shadow pipeline if RT
+   shadows are active, else RT Debug) + slot's set, push {invView,
+   invProj[, lightDir]}, vkCmdTraceRaysKHR → RT image → SHADER_READ_ONLY
+   (dst FRAGMENT_SHADER: GeometryPass's sceneShadow() reads it)
         │
 Write timestamp 2 (BOTTOM_OF_PIPE) — closes the Ray Tracing interval
         │
@@ -1274,7 +1315,8 @@ UI: ImGuiPass — FrameRenderer::recordUIPass() — DockSpaceOverViewport +
    dockable "Viewport" window (ImGui::Image samples sceneColorTarget_) +
    stats overlay + live lighting/shadow sliders + shadow map debug
    preview + Transparency section (Grid Alpha / Refraction+IOR / Mixed
-   Materials sliders, Phase 23) + "RT Debug" window (Phase 24), all
+   Materials sliders, Phase 23) + "Shadows" combo (Phase 25) + "RT
+   Debug" window (Phase 24), all
    docked beside the Viewport instead of overlapping it
         │
 End Swapchain Render Pass

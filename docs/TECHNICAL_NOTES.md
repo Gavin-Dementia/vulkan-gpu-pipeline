@@ -3550,7 +3550,8 @@ exclusive.
 Vertex/index buffers take an `extraUsage` that is 0 on the non-RT path:
 those usage bits are illegal without the `bufferDeviceAddress` feature,
 so they can't be set unconditionally. `STORAGE_BUFFER_BIT` is included
-now for Phase 26's vertex fetch from closest-hit.
+for vertex fetch from closest-hit (first used by Phase 25's
+`rtShadow.rchit`, §49).
 
 **LOD0 BLAS for every grid instance.** Raster LOD is chosen on the GPU
 (`culling.comp`), and the CPU never learns each instance's LOD. Matching
@@ -3601,6 +3602,104 @@ Culling and Shadow (§23's markers shift by one). Without it, RT cost
 would have been silently counted as shadow time. Measured: ~0.145 ms for
 the RT Debug pass (TLAS rebuild + 1 ray/pixel) at the default viewport
 size.
+
+---
+
+### 49. Ray-traced shadows (Phase 25): primary rays instead of a G-buffer, distance-agreement fallback
+
+Phase 25 adds a runtime "Shadows: Shadow map / Ray traced" choice
+("Lighting" window, default Shadow map). Ray traced mode replaces the
+shadow-map term with one hard shadow ray per pixel.
+
+**Primary ray, not a G-buffer.** The renderer is forward-only, and the
+RT pass runs *before* `GeometryPass`, so there is no depth/normal buffer
+to start shadow rays from. `rtShadow.rgen` traces its own primary camera
+ray per pixel of the RT image (same NDC/y-flip convention as
+`rtDebug.rgen`). The RT image is sized to the scene target, so RT pixel
+== raster `gl_FragCoord`. `rtShadow.rchit` returns the hit distance and
+the world-space **face** normal. It fetches the hit triangle's three
+positions from the mesh buffers by device address and transforms the
+normal by `transpose(mat3(gl_WorldToObjectEXT))`, the inverse-transpose
+of object→world. Raygen then flips the normal toward the camera and
+offsets the origin by `n·0.01`. It traces one ray toward `-lightDir`
+with `TERMINATE_ON_FIRST_HIT | SKIP_CLOSEST_HIT | OPAQUE` and miss index
+1: only `rtShadowOcclusion.rmiss` writes "visible", so any hit means
+occluded. Surfaces whose face normal points away from the light are
+written occluded without tracing. Output: R = visibility, G = primary
+hit distance (0 on a sky miss).
+
+**Distance-agreement fallback.** The TLAS uses LOD0 for every grid
+instance (§48), while raster may draw LOD1/LOD2. Near silhouettes the
+two can disagree about which surface a pixel shows. Using RT visibility
+there would paint one object's shadow state onto another. So
+`sceneShadow()` in `pbr.glsl` compares G with the fragment's own
+`length(worldPos - cameraPos)`. It uses R only when `|G - d| <= 0.02·d +
+0.05`, and otherwise (and on sky pixels, G = 0) it calls `calcShadow()`.
+Both return 1 = lit, so the rest of the shading is untouched. The
+relative 2% covers depth precision and the LOD0-vs-LOD2 surface offset
+at distance. The 0.05 floor covers close range. Verified with LOD1/LOD2
+thresholds forced so all 329 visible instances drew LOD2: no speckles at
+silhouettes.
+
+**Default must be pixel-identical.** The toggle lives in the free slot
+`SceneData.shadowParams.w` (1.0 = RT shadows active this frame), so
+`SceneData` stays 128 bytes. With w = 0, `sceneShadow()` returns
+`calcShadow()` before touching the RT image (a uniform branch).
+Verified by A/B with spin paused at startup: the new shaders vs. the
+same build with the old `calcShadow()` call restored gave 0 differing
+viewport pixels.
+
+**instanceCustomIndex encoding + geometry table.** Closest-hit needs to
+know which mesh it hit, and the projectile uses LOD2's BLAS. Bits 0–15
+of `instanceCustomIndex` stay the object index (grid 0..342, projectile
+343), and bits 16–17 carry the BLAS LOD (24 bits are available).
+`rtDebug.rchit` now masks with `0xFFFF`. The LOD indexes
+`rtGeometryTable_`: 3 × `RtGeometryEntry {vertexAddr, indexAddr}`, RT
+set 0 binding 2, written once. The GLSL side declares the addresses as
+`uvec2` and casts with `GL_EXT_buffer_reference_uvec2`, so the shader
+needs no `shaderInt64`. It reads vertices as a flat `float[]` (stride
+8 floats = `sizeof(Vertex)`), which sidesteps vec3 alignment rules. The
+mesh buffers already had `STORAGE_BUFFER_BIT` from Phase 24.
+
+**N miss shaders, per-pipeline push size.**
+`VulkanRayTracingPipeline::create()` now takes a list of miss shaders
+and a push-constant size. Every SBT record is padded to
+`shaderGroupBaseAlignment`, which also serves as the miss stride. The
+shadow pipeline's `RtShadowPush {invView, invProj, lightDir}` is 144
+bytes, above the 128 every implementation guarantees. The pipeline is
+created only when `maxPushConstantsSize >= 144`; otherwise RT shadows
+report unavailable (`rtShadowsAvailable()`) and the UI greys the option
+out. The light direction travels in the push constant because the RT set
+has no `SceneData` binding.
+
+**RT image always exists → IBL set binding 3.** Every lit fragment
+shader already binds `IBLDescriptor` as set 1, so the RT image became
+its binding 3 (`rtShadowImage`) instead of adding a new set to the
+graphics pipelines. Because that binding must always be valid, the RT
+image is now created in `initEnvironment()` even without RT (it needs no
+RT extension). `resizeSceneTarget()` recreates it unconditionally and
+calls `IBLDescriptor::updateRtImage()`; skipping that would leave set 1
+pointing at a destroyed view after a viewport resize. Without RT it just
+stays cleared and is never read (w = 0).
+
+**Both RT views on.** The RT pass runs when RT Debug *or* RT shadows is
+on. If shadows are active, the shadow pipeline is bound, because raster
+must never read debug colors as visibility. The RT Debug window then
+shows the shadow buffer with a caption (R = lit, G = distance). G
+saturates above 1 in that display, so it reads as yellow (lit) / green
+(occluded) / red (sky).
+
+**Look.** Shadows land where the shadow map puts them, but with hard
+edges. RT also shows self-shadowing (brow over the eye sockets, faces
+occluded by a diagonal neighbour two rows up) that the shadow map's
+slope bias + 3×3 PCF hides. The face-normal light test also makes the
+terminator follow triangle facets on curved areas; the smooth-normal
+`NdotL` term keeps that dim. Soft shadows (area light / multiple samples
++ denoise) are deferred to Phase 27's denoiser.
+
+**Cost.** "Ray Tracing" GPU timestamp in RT-shadows mode: **0.15–0.17
+ms** (RTX 5070 Ti, ~904×684 viewport; includes the TLAS rebuild and 2
+rays/pixel), against ~0.145 ms for the 1-ray RT Debug view.
 
 ---
 

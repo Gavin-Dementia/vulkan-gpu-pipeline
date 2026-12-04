@@ -53,6 +53,7 @@ designed around a **FrameGraph DAG** for explicit pass dependency and execution 
 | Mixed Opaque + Special-Material Grid Instances (GPU-bucketed) | ✅ off by default — see below |
 | Projectile Transparent Draw-Order Interleaving | ✅ |
 | Hardware Ray Tracing Infrastructure (BLAS/TLAS, RT pipeline + SBT, "RT Debug" view) | ✅ RTX-class GPU required, view off by default — see below |
+| Ray-Traced Shadows (primary + shadow ray, shadow-map fallback at LOD silhouettes) | ✅ RTX-class GPU required, off by default — see below |
 
 *Transparency: `VulkanContext::gridAlpha()` selects alpha blending,
 `refractionEnabled()`/`refractionIOR()` select real screen-space
@@ -68,9 +69,13 @@ section, default off/opaque so the out-of-the-box look is unchanged.*
 illumination. On a GPU with `VK_KHR_ray_tracing_pipeline`, the renderer
 prefers that GPU, builds BLAS/TLAS every frame from the live grid, and the
 "RT Debug" ImGui window can show a ray-traced instance-ID view to check
-the TLAS against the raster Viewport. Nothing is lit by RT yet. Without
-RT support (or with `RENDERER_DISABLE_RT=1`), every RT feature is
-skipped and rendering is unchanged. See `docs/TECHNICAL_NOTES.md` §48.*
+the TLAS against the raster Viewport. Phase 25 adds ray-traced hard
+shadows: the "Lighting" window's "Shadows" combo switches between the
+shadow map (default) and one RT shadow ray per pixel, with the shadow map
+still used wherever RT and raster disagree about the visible surface.
+Without RT support (or with `RENDERER_DISABLE_RT=1`), every RT feature is
+skipped, the Shadows option is greyed out, and rendering is unchanged.
+See `docs/TECHNICAL_NOTES.md` §48 and §49.*
 
 *Textures are off by default: an "Enable Textures" checkbox (also in "GPU
 Culling Stats") switches material texture sampling on, reproducing the
@@ -95,9 +100,10 @@ Application               input polling, deltaTime, world-sim tick
             ├── GPUCullingPass  [Compute] coarse per-cluster frustum test,
             │                   then fine per-object frustum test + LOD
             │                   selection (screen-space projected size)
-            ├── RayTracingPass  [RayTracing, Phase 24] per-frame TLAS
-            │                   rebuild + RT Debug view (only when RT is
-            │                   available and the view is enabled)
+            ├── RayTracingPass  [RayTracing, Phase 24/25] per-frame TLAS
+            │                   rebuild + RT Debug view or RT shadow
+            │                   rays (only when RT is available and one
+            │                   of them is enabled)
             ├── ShadowPass      [Shadow, own render pass] depth-only draw
             │                   of all instances from the light's view
             ├── GeometryPass    [Graphics] skybox (procedural-sky cubemap)
