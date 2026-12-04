@@ -24,6 +24,11 @@ void FrameRenderer::init(VulkanContext& ctx)
     context = &ctx;
 
     const int MAX_FRAMES = 2;
+    // Phase 24 - the RT objects keep one TLAS / descriptor set per frame
+    // slot and are indexed by currentFrame; a mismatch would index past
+    // their fixed-size arrays.
+    static_assert(MAX_FRAMES == VulkanTlas::kSlots && MAX_FRAMES == RayTracingDescriptor::kSlots,
+                  "MAX_FRAMES must match the per-slot RT object counts");
 
     frames.resize(MAX_FRAMES);
     imagesInFlight.resize(getImageCount(), VK_NULL_HANDLE);
