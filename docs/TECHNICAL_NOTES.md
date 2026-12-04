@@ -3854,14 +3854,15 @@ rays/pixel), against ~0.145 ms for the 1-ray RT Debug view.
   explicit instruction, not this document's own judgment that
   texture-off is the better permanent default (see §44's own
   interview-relevant note).
-- **Ray tracing is infrastructure-only as of §48 (Phase 24)** — BLAS/TLAS,
-  RT pipeline + SBT and an instance-ID "RT Debug" view exist, but nothing
-  is lit by RT yet (RT shadows, one-bounce GI and denoising are Phases
-  25-27). Known simplifications: every grid instance is traced with
-  LOD0's BLAS regardless of its raster LOD, so silhouettes can differ
-  slightly where raster drew LOD1/LOD2; transparent/refractive instances
-  are traced as opaque; the TLAS is fully rebuilt every frame rather than
-  refit.
+- **Ray tracing covers infrastructure (§48, Phase 24) and hard shadows
+  (§49, Phase 25)**. RT shadows are opt-in ("Shadows: Ray traced"); the
+  ambient term is still IBL-only (one-bounce GI and denoising are Phases
+  26-27). Known simplifications: every grid instance is traced with
+  LOD0's BLAS regardless of its raster LOD, so pixels where raster drew
+  LOD1/LOD2 near silhouettes fall back to the shadow map (§49);
+  transparent/refractive instances are traced as opaque, so they cast
+  fully opaque RT shadows; shadows are hard (one ray, no soft penumbra);
+  the TLAS is fully rebuilt every frame rather than refit.
 
 ---
 
