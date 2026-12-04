@@ -190,6 +190,10 @@ set(VULKAN_TEXTURE_SRC
     src/vulkan/texture/VulkanBRDFLut.cpp
 )
 
+set(VULKAN_RAYTRACING_SRC
+    src/vulkan/raytracing/RayTracingFunctions.cpp
+)
+
 # =========================================================
 # Executable
 # =========================================================
@@ -207,6 +211,7 @@ add_executable(app
     ${VULKAN_RESOURCE_SRC}
     ${VULKAN_SWAPCHAIN_SRC}
     ${VULKAN_TEXTURE_SRC}
+    ${VULKAN_RAYTRACING_SRC}
     ${UI_SRC} 
 )
 

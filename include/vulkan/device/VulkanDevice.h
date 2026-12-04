@@ -4,6 +4,8 @@
 #include <vector>
 #include <optional>
 
+#include "vulkan/raytracing/RayTracingFunctions.h"
+
 struct QueueFamilyIndices
 {
     std::optional<uint32_t> graphicsFamily;
@@ -44,6 +46,22 @@ public:
     float timestampPeriodNs() const     { return timestampPeriodNs_; }
     bool  supportsTimestampQueries() const { return supportsTimestampQueries_; }
 
+    // Phase 24 - hardware ray tracing. True only when the chosen GPU
+    // supports VK_KHR_acceleration_structure + VK_KHR_ray_tracing_pipeline
+    // (+ deferred_host_operations, bufferDeviceAddress) and the
+    // RENDERER_DISABLE_RT=1 override isn't set. Every RT object in the
+    // codebase is gated on this - the raster path never depends on it.
+    bool rayTracingSupported() const { return rayTracingSupported_; }
+
+    // Valid only when rayTracingSupported().
+    const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& rtPipelineProperties() const
+    { return rtPipelineProps_; }
+    const VkPhysicalDeviceAccelerationStructurePropertiesKHR& asProperties() const
+    { return asProps_; }
+    const RayTracingFunctions& rt() const { return rtFns_; }
+
+    const char* deviceName() const { return deviceName_; }
+
 private:
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -58,6 +76,12 @@ private:
     float timestampPeriodNs_ = 0.0f;
     bool  supportsTimestampQueries_ = false;
 
+    bool rayTracingSupported_ = false;
+    VkPhysicalDeviceRayTracingPipelinePropertiesKHR   rtPipelineProps_{};
+    VkPhysicalDeviceAccelerationStructurePropertiesKHR asProps_{};
+    RayTracingFunctions rtFns_{};
+    char deviceName_[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] = {};
+
 private:
     QueueFamilyIndices findQueueFamilies(VkPhysicalDevice device);
 
@@ -65,9 +89,14 @@ private:
 
     bool checkDeviceExtensionSupport(VkPhysicalDevice device);
 
+    // RT extensions present AND the required features reported supported.
+    bool checkRayTracingSupport(VkPhysicalDevice device);
+
     void pickPhysicalDevice(VkInstance instance);
 
     void createLogicalDevice();
 
     void queryTimestampSupport();
+
+    void queryRayTracingProperties();
 };
