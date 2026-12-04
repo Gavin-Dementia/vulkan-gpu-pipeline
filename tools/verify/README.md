@@ -52,8 +52,12 @@ before clicking anything inside it.
 ## Caveats
 
 - The scripts send real mouse and keyboard input and grab the screen.
-  Don't use the machine while they run. Each step refocuses the app
-  window, but a window on top can still end up in a screenshot.
+  Don't use the machine while they run. Before every step the script
+  brings the app window to the front and checks that it really is the
+  foreground window. Windows refuses focus changes while someone is
+  typing or clicking in another app. In that case the script aborts with
+  exit code 3 before sending any input or taking a screenshot, so it can
+  never click into or capture another window.
 - Coordinates assume 100% / DPI-aware physical pixels and the default
   dock layout. Re-measure after UI layout changes.
 - `key:` holds don't move the camera reliably (the app polls GLFW keys

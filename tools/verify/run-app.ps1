@@ -13,7 +13,10 @@
     - driving ImGui toggles (Shift reveals the cursor, see Camera.cpp)
 
   Exit code: 0 = app exited and no validation lines; 1 = validation lines
-  found; 2 = app failed to start / crashed.
+  found; 2 = app failed to start / crashed; 3 = aborted because the app
+  window could not be brought to the foreground (someone is using the
+  machine - Windows refuses focus changes then). In that case no input is
+  sent and no screenshot is taken, so nothing lands in other windows.
 
 .PARAMETER Steps
   ';'-separated list, executed in order after startup. Coordinates are
@@ -67,6 +70,7 @@ public class VerifyW32 {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -127,13 +131,28 @@ function Save-Shot([string]$name) {
     Write-Output "shot: $path"
 }
 
+# Refocus before every step and VERIFY it worked: if another window is in
+# front, clicks would land in it and CopyFromScreen would capture it (it
+# grabs the screen, not the window). Windows silently refuses focus changes
+# while the user is actively using another app, so this can fail.
+function Confirm-Foreground {
+    for ($i = 0; $i -lt 10; $i++) {
+        [VerifyW32]::SetForegroundWindow($h) | Out-Null
+        Start-Sleep -Milliseconds 100
+        if ([VerifyW32]::GetForegroundWindow() -eq $h) { return $true }
+    }
+    return $false
+}
+
 $VK_LSHIFT = 0xA0
+$aborted = $false
 foreach ($step in ($Steps -split ';' | Where-Object { $_ -ne "" })) {
     if ($p.HasExited) { break }
-    # Refocus every step: another window (e.g. a terminal) may have come
-    # to the front, and input/screenshots would land on it instead.
-    [VerifyW32]::SetForegroundWindow($h) | Out-Null
-    Start-Sleep -Milliseconds 100
+    if (-not (Confirm-Foreground)) {
+        Write-Output "ABORT: app window is not in the foreground (machine in use?) - no input sent, no screenshot taken. Step: $step"
+        $aborted = $true
+        break
+    }
     $op, $arg = $step -split ':', 2
     switch ($op) {
         "wait"    { Start-Sleep -Milliseconds ([int]$arg) }
@@ -168,5 +187,6 @@ Write-Output ("log: $log  exit=" + $p.ExitCode + "  validation lines: " + $valid
 $validation | Select-Object -First 10 | ForEach-Object { Write-Output ("  " + $_.Line) }
 
 if ($crashed -or $p.ExitCode -ne 0) { exit 2 }
+if ($aborted) { exit 3 }
 if ($validation.Count -gt 0) { exit 1 }
 exit 0
