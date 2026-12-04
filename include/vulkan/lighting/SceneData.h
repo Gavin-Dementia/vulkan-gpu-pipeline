@@ -16,7 +16,8 @@ struct SceneData
                               // pixels (Phase 23 M1) - triangle_refractive.frag
                               // divides gl_FragCoord.xy by this to get the
                               // screen UV it samples sceneColorCopy_ at; w
-                              // unused. Same "reuse an idle vec4 slot"
+                              // = 1.0 when RT shadows are active this frame
+                              // (Phase 25, pbr.glsl sceneShadow()). Same "reuse an idle vec4 slot"
                               // pattern §43 used for InstanceData.position.w.
 };
 static_assert(sizeof(SceneData) == 128, "SceneData must be 128 bytes (4 x vec4 + mat4) to match std140 GLSL layout");

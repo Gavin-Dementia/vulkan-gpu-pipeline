@@ -69,7 +69,7 @@ void main()
     vec3 kS = F;
     vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
 
-    float shadow = calcShadow(fragLightSpacePos, N, L);
+    float shadow = sceneShadow(fragLightSpacePos, N, L, fragWorldPos);
 
     vec3 radiance = scene.lightColor.rgb * scene.lightColor.a;
     vec3 Lo = (kD * finalAlbedo / PI + specular) * radiance * NdotL * shadow;

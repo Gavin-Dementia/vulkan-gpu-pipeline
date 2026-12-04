@@ -32,7 +32,8 @@ layout(binding = 2) uniform SceneData {
     mat4 lightViewProj;  // unused here - fragLightSpacePos already carries the transformed position
     vec4 shadowParams;   // x = base shadow bias; y/z = sceneColorTarget_'s
                           // width/height in pixels (Phase 23 M1, triangle_refractive.frag
-                          // only - see SceneData.h); w unused
+                          // only - see SceneData.h); w = 1.0 when RT shadows
+                          // are active this frame (Phase 25, see sceneShadow())
 } scene;
 
 layout(binding = 3) uniform sampler2D shadowMap;
@@ -179,4 +180,26 @@ float calcShadow(vec4 lightSpacePos, vec3 N, vec3 L)
     }
 
     return litSum / 9.0;
+}
+
+// Phase 25 - shadow term used by the lit fragment shaders. With RT
+// shadows off (shadowParams.w == 0) this is exactly calcShadow(). With
+// them on, the RT image holds R = ray-traced visibility, G = distance to
+// the primary hit for this pixel. The RT primary ray uses each
+// instance's LOD0 BLAS while raster may draw LOD1/2, so the two can
+// disagree about which surface a pixel shows (mostly at silhouettes) -
+// RT visibility is only trusted where G agrees with this fragment's own
+// camera distance (2% + 0.05 tolerance), otherwise fall back to the
+// shadow map. Both return 1 = lit.
+float sceneShadow(vec4 lightSpacePos, vec3 N, vec3 L, vec3 worldPos)
+{
+    if (scene.shadowParams.w < 0.5)
+        return calcShadow(lightSpacePos, N, L);
+
+    vec4 rt = texelFetch(rtShadowImage, ivec2(gl_FragCoord.xy), 0);
+    float d = length(worldPos - scene.cameraPos.xyz);
+    if (rt.g <= 0.0 || abs(rt.g - d) > 0.02 * d + 0.05)
+        return calcShadow(lightSpacePos, N, L);
+
+    return rt.r;
 }

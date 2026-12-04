@@ -368,12 +368,14 @@ void FrameRenderer::init(VulkanContext& ctx)
             scene.lightViewProj  = context->lightViewProj();
             // y/z = sceneColorTarget_'s extent (Phase 23 M1) - see
             // SceneData.h; triangle_refractive.frag divides gl_FragCoord.xy
-            // by this to recover its screen UV.
+            // by this to recover its screen UV. w = RT shadows active
+            // (Phase 25) - pbr.glsl's sceneShadow() then reads the RT image
+            // recordRayTracingPass() filled earlier this frame.
             scene.shadowParams   = glm::vec4(
                 context->shadowBias(),
                 static_cast<float>(sceneExtent.width),
                 static_cast<float>(sceneExtent.height),
-                0.0f
+                rtShadowsActive() ? 1.0f : 0.0f
             );
             context->sceneDataBuffer().upload(context->device().get(), &scene, sizeof(SceneData));
 
