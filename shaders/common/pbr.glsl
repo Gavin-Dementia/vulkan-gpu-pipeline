@@ -33,7 +33,8 @@ layout(binding = 2) uniform SceneData {
     vec4 shadowParams;   // x = base shadow bias; y/z = sceneColorTarget_'s
                           // width/height in pixels (Phase 23 M1, triangle_refractive.frag
                           // only - see SceneData.h); w = 1.0 when RT shadows
-                          // are active this frame (Phase 25, see sceneShadow())
+                          // are active this frame, 2.0 = active + tint the
+                          // shadow-map fallback pixels (Phase 25, see sceneShadow())
 } scene;
 
 layout(binding = 3) uniform sampler2D shadowMap;
@@ -191,6 +192,8 @@ float calcShadow(vec4 lightSpacePos, vec3 N, vec3 L)
 // RT visibility is only trusted where G agrees with this fragment's own
 // camera distance (2% + 0.05 tolerance), otherwise fall back to the
 // shadow map. Both return 1 = lit.
+bool rtShadowFellBack = false;   // set by sceneShadow(), read by applyRtShadowDebug()
+
 float sceneShadow(vec4 lightSpacePos, vec3 N, vec3 L, vec3 worldPos)
 {
     if (scene.shadowParams.w < 0.5)
@@ -199,7 +202,20 @@ float sceneShadow(vec4 lightSpacePos, vec3 N, vec3 L, vec3 worldPos)
     vec4 rt = texelFetch(rtShadowImage, ivec2(gl_FragCoord.xy), 0);
     float d = length(worldPos - scene.cameraPos.xyz);
     if (rt.g <= 0.0 || abs(rt.g - d) > 0.02 * d + 0.05)
+    {
+        rtShadowFellBack = true;
         return calcShadow(lightSpacePos, N, L);
+    }
 
     return rt.r;
+}
+
+// "Show shadow-map fallback" debug view (shadowParams.w == 2): tints the
+// pixels where sceneShadow() fell back from RT to the shadow map, so the
+// agreement tolerance can be judged directly. No-op otherwise.
+vec3 applyRtShadowDebug(vec3 color)
+{
+    if (scene.shadowParams.w > 1.5 && rtShadowFellBack)
+        return mix(color, vec3(1.0, 0.0, 1.0), 0.6);
+    return color;
 }

@@ -375,7 +375,8 @@ void FrameRenderer::init(VulkanContext& ctx)
                 context->shadowBias(),
                 static_cast<float>(sceneExtent.width),
                 static_cast<float>(sceneExtent.height),
-                rtShadowsActive() ? 1.0f : 0.0f
+                !rtShadowsActive() ? 0.0f
+                    : (context->rtShadowFallbackDebug() ? 2.0f : 1.0f)
             );
             context->sceneDataBuffer().upload(context->device().get(), &scene, sizeof(SceneData));
 
@@ -951,6 +952,8 @@ void FrameRenderer::init(VulkanContext& ctx)
             float shadowBias = context->shadowBias();
             if (ImGui::SliderFloat("Shadow Bias", &shadowBias, 0.0001f, 0.02f, "%.4f"))
                 context->setShadowBias(shadowBias);
+            if (rtShadowsActive())
+                ImGui::TextDisabled("Bias only affects shadow-map fallback pixels");
 
             // Phase 25 - shadow technique. "Ray traced" replaces the
             // shadow-map term with one hard RT shadow ray per pixel,
@@ -964,6 +967,12 @@ void FrameRenderer::init(VulkanContext& ctx)
                     ImGui::BeginDisabled();
                 if (ImGui::Combo("Shadows", &mode, modes, IM_ARRAYSIZE(modes)))
                     context->setRtShadowsEnabled(mode == 1);
+                if (rtShadowsActive())
+                {
+                    bool showFallback = context->rtShadowFallbackDebug();
+                    if (ImGui::Checkbox("Show shadow-map fallback (magenta)", &showFallback))
+                        context->setRtShadowFallbackDebug(showFallback);
+                }
                 if (!available)
                 {
                     ImGui::EndDisabled();

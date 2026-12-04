@@ -1167,6 +1167,10 @@ full design.
   0 validation errors throughout. RT pass: ~0.15–0.17 ms.
 - Limitation: hard shadows only (one ray, directional light); soft
   shadows are deferred to the denoising work (Phase 27).
+- Follow-ups (same phase): smooth-normal light test + Hanika
+  shadow-terminator origin offset (removes faceted shadow islands);
+  "Show shadow-map fallback (magenta)" debug view; Shadow Bias note.
+  Verification tooling added in `tools/verify/`.
 
 ---
 

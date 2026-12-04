@@ -3616,17 +3616,34 @@ RT pass runs *before* `GeometryPass`, so there is no depth/normal buffer
 to start shadow rays from. `rtShadow.rgen` traces its own primary camera
 ray per pixel of the RT image (same NDC/y-flip convention as
 `rtDebug.rgen`). The RT image is sized to the scene target, so RT pixel
-== raster `gl_FragCoord`. `rtShadow.rchit` returns the hit distance and
-the world-space **face** normal. It fetches the hit triangle's three
-positions from the mesh buffers by device address and transforms the
-normal by `transpose(mat3(gl_WorldToObjectEXT))`, the inverse-transpose
-of object→world. Raygen then flips the normal toward the camera and
-offsets the origin by `n·0.01`. It traces one ray toward `-lightDir`
-with `TERMINATE_ON_FIRST_HIT | SKIP_CLOSEST_HIT | OPAQUE` and miss index
-1: only `rtShadowOcclusion.rmiss` writes "visible", so any hit means
-occluded. Surfaces whose face normal points away from the light are
-written occluded without tracing. Output: R = visibility, G = primary
-hit distance (0 on a sky miss).
+== raster `gl_FragCoord`. `rtShadow.rchit` fetches the hit triangle's
+three vertices (position + normal) from the mesh buffers by device
+address. It returns the hit distance, the world-space **smooth**
+(barycentric-interpolated) normal, and a shadow-ray origin. Normals are
+transformed by `transpose(mat3(gl_WorldToObjectEXT))`, the
+inverse-transpose of object→world. Raygen traces one ray from that
+origin toward `-lightDir` with `TERMINATE_ON_FIRST_HIT |
+SKIP_CLOSEST_HIT | OPAQUE` and miss index 1: only
+`rtShadowOcclusion.rmiss` writes "visible", so any hit means occluded.
+Where the smooth normal faces away from the light, raster `NdotL` is 0
+anyway, so the pixel is written occluded without tracing. Output: R =
+visibility, G = primary hit distance (0 on a sky miss).
+
+**Shadow terminator.** The first version used the face normal for both
+the light-facing test and the origin offset (`hit + n·0.01`). On curved
+areas the lit/unlit boundary then followed triangle facets, giving
+jagged triangular shadow islands on the heads and faces. Switching only
+the test to the smooth normal isn't enough. A ray leaving a flat facet
+whose smooth normal faces the light can still clip the neighbouring
+facets of the same convex region. So the origin is moved onto the curved
+surface the vertex normals describe: `P' = P − Σ bᵢ·min(0, (P − Xᵢ)·nᵢ)·nᵢ`
+(Hanika, "Hacking the Shadow Terminator", *Ray Tracing Gems II* ch. 4).
+It is then pushed by 0.005 along the face normal on the ray's side. That
+face normal is oriented to agree with the vertex normals rather than
+taken from the API's winding convention (`gl_HitKindEXT`), so a
+winding-convention mismatch can't flip the offset inward. A/B
+screenshots show the facet islands mostly gone. Default mode stays
+pixel-identical (0 differing pixels against the previous commit).
 
 **Distance-agreement fallback.** The TLAS uses LOD0 for every grid
 instance (§48), while raster may draw LOD1/LOD2. Near silhouettes the
@@ -3640,6 +3657,16 @@ relative 2% covers depth precision and the LOD0-vs-LOD2 surface offset
 at distance. The 0.05 floor covers close range. Verified with LOD1/LOD2
 thresholds forced so all 329 visible instances drew LOD2: no speckles at
 silhouettes.
+
+**Seeing the fallback.** "Show shadow-map fallback (magenta)" (Lighting
+window, only while RT shadows are active) sets `shadowParams.w = 2`.
+`sceneShadow()` then records the fallback in a shader-global flag, and
+`applyRtShadowDebug()` tints those pixels magenta after tonemapping. At
+the default LODs only thin silhouette outlines fall back. With LOD2
+forced, the bands get clearly wider, especially at the ears, where LOD2
+and the LOD0 TLAS disagree the most. This is the tool for judging the
+tolerance. The "Shadow Bias" slider now notes that it only affects those
+fallback pixels while RT shadows are on.
 
 **Default must be pixel-identical.** The toggle lives in the free slot
 `SceneData.shadowParams.w` (1.0 = RT shadows active this frame), so

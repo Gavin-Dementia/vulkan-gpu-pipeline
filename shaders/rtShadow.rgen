@@ -3,8 +3,9 @@
 
 // Phase 25 - RT shadows. Per pixel of the RT output image (sized to the
 // scene target, so pixel == raster gl_FragCoord):
-//   1. primary camera ray -> closest hit returns distance + world-space
-//      geometric normal (rtShadow.rchit) or t = -1 on miss (rtShadow.rmiss);
+//   1. primary camera ray -> closest hit returns distance, world-space
+//      smooth normal and a terminator-corrected shadow-ray origin
+//      (rtShadow.rchit), or t = -1 on miss (rtShadow.rmiss);
 //   2. one hard shadow ray from the hit toward the light, terminate on
 //      first hit, closest-hit skipped; only rtShadowOcclusion.rmiss
 //      (miss index 1) marks it visible.
@@ -21,10 +22,11 @@ layout(push_constant) uniform Push {
     vec4 lightDir;   // xyz = direction the light travels
 } pc;
 
-struct PrimaryPayload
+struct PrimaryPayload   // must match rtShadow.rchit / rtShadow.rmiss
 {
     float t;
-    vec3  n;
+    vec3  n;        // smooth normal, already on the ray's side
+    vec3  origin;   // shadow-ray origin
 };
 
 layout(location = 0) rayPayloadEXT PrimaryPayload primary;
@@ -44,6 +46,7 @@ void main()
 
     primary.t = -1.0;
     primary.n = vec3(0.0);
+    primary.origin = vec3(0.0);
     traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xFF,
                 0, 0, 0,                 // sbt offset, sbt stride, miss index 0
                 origin, 0.001, dir, 1000.0,
@@ -55,21 +58,18 @@ void main()
         return;
     }
 
-    vec3 n = primary.n;
-    if (dot(n, dir) > 0.0)
-        n = -n;                          // face the camera ray
-
+    // Smooth normal (same one raster NdotL uses): where it faces away from
+    // the light the direct term is 0 anyway, so skip the ray.
     vec3 toLight = normalize(-pc.lightDir.xyz);
-    vec3 hit     = origin + dir * primary.t;
 
     visible = 0.0;
-    if (dot(n, toLight) > 0.0)
+    if (dot(primary.n, toLight) > 0.0)
     {
         traceRayEXT(topLevelAS,
                     gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT | gl_RayFlagsOpaqueEXT,
                     0xFF,
                     0, 0, 1,             // sbt offset, sbt stride, miss index 1 (occlusion)
-                    hit + n * 0.01, 0.001, toLight, 1000.0,
+                    primary.origin, 0.001, toLight, 1000.0,
                     1);                  // payload location 1
     }
 

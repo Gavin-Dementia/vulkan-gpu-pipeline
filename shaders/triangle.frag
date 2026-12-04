@@ -96,6 +96,7 @@ void main()
     // format is VK_FORMAT_B8G8R8A8_SRGB, so the GPU already linear->sRGB
     // encodes on write; an extra pow() here would double-gamma and wash out.
     color = color / (color + vec3(1.0));
+    color = applyRtShadowDebug(color);   // Phase 25 debug view, no-op by default
 
     // material.albedo.a is 1.0 for every draw using the opaque pipeline_
     // (VulkanContext::gridAlpha()'s default), so this is a no-op change

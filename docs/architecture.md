@@ -1029,8 +1029,9 @@ shadows as a runtime alternative to the shadow map.
   default rendering is unchanged. With RT shadows active the shadow
   pipeline is bound (it takes precedence over RT Debug).
 - **RT shadows** (Phase 25, `shaders/rtShadow*.r*`): raygen traces a
-  primary ray (closest-hit returns hit distance + world-space face
-  normal; miss 0 returns t = −1), then one hard shadow ray toward
+  primary ray (closest-hit returns hit distance, world-space smooth
+  normal and a shadow-terminator-corrected origin; miss 0 returns
+  t = −1), then one hard shadow ray toward
   `-lightDir` (`TERMINATE_ON_FIRST_HIT | SKIP_CLOSEST_HIT`, miss 1 marks
   it lit). Image: R = visibility (1 lit / 0 occluded), G = primary hit
   distance. `SceneData.shadowParams.w = 1` tells `pbr.glsl`'s
@@ -1040,7 +1041,10 @@ shadows as a runtime alternative to the shadow map.
   doesn't match, sky pixels — it falls back to `calcShadow()`. Created
   only when `maxPushConstantsSize >= 144` (`rtShadowsAvailable()`).
 - **UI**: "Lighting" window "Shadows" combo (Shadow map / Ray traced;
-  greyed out with a reason when RT shadows are unavailable). "RT Debug"
+  greyed out with a reason when RT shadows are unavailable). While RT
+  shadows are active it also shows "Show shadow-map fallback (magenta)"
+  (`shadowParams.w = 2`, `pbr.glsl applyRtShadowDebug()`) and a note
+  under "Shadow Bias". "RT Debug"
   window (docked with the other debug tabs) — toggle, TLAS instance
   count, and the RT image at the Viewport's aspect ratio. Debug shaders
   (`shaders/rtDebug.*`) color each instance by a hash of the object index

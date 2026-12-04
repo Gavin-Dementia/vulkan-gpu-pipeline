@@ -16,7 +16,8 @@ struct SceneData
                               // pixels (Phase 23 M1) - triangle_refractive.frag
                               // divides gl_FragCoord.xy by this to get the
                               // screen UV it samples sceneColorCopy_ at; w
-                              // = 1.0 when RT shadows are active this frame
+                              // = 1.0 when RT shadows are active this frame,
+                              // 2.0 = active + tint shadow-map fallback pixels
                               // (Phase 25, pbr.glsl sceneShadow()). Same "reuse an idle vec4 slot"
                               // pattern §43 used for InstanceData.position.w.
 };

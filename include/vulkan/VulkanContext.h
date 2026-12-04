@@ -432,6 +432,12 @@ public:
     bool rtShadowsEnabled() const     { return rtShadowsEnabled_; }
     void setRtShadowsEnabled(bool on) { rtShadowsEnabled_ = on; }
 
+    // Debug: tint pixels where sceneShadow() fell back from RT to the
+    // shadow map (SceneData.shadowParams.w = 2). Only matters while RT
+    // shadows are active.
+    bool rtShadowFallbackDebug() const     { return rtShadowFallbackDebug_; }
+    void setRtShadowFallbackDebug(bool on) { rtShadowFallbackDebug_ = on; }
+
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
     // raster): every grid instance uses LOD0's BLAS with transform
@@ -541,6 +547,7 @@ private:
     VulkanRayTracingPipeline  rtShadowPipeline_;   // Phase 25
     bool                      rtShadowPipelineReady_ = false;
     bool                      rtShadowsEnabled_ = false;
+    bool                      rtShadowFallbackDebug_ = false;
     // Phase 25 - RtGeometryEntry[3] (lods_[i] vertex/index device
     // addresses), RT set binding 2. HOST_VISIBLE|HOST_COHERENT, written once.
     VulkanBuffer              rtGeometryTable_;

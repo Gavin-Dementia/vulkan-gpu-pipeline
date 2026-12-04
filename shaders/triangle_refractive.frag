@@ -122,6 +122,7 @@ void main()
     vec3 color = mix(transmitted, surfaceResponse, fresnelMix);
 
     color = color / (color + vec3(1.0));
+    color = applyRtShadowDebug(color);   // Phase 25 debug view, no-op by default
 
     outColor = vec4(color, 1.0);   // refractive draws don't use gridAlpha()/blending - see roadmap
 }
