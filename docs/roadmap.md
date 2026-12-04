@@ -1106,6 +1106,40 @@ no real UV data, carried since Phase 8 milestone 2) closed in Phase 23 —
 see that phase's note above and Phase 23's own entry for the full
 history.
 
+### Next direction — ray-traced global illumination
+
+**Status: Planned** (design:
+`docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`)
+
+The only indirect light today is Phase 15's IBL. It is sky light only,
+baked once at startup, with no light bouncing between scene objects and
+no re-bake when `lightDirection_` changes. The next arc replaces that with
+hardware ray tracing, aimed at real per-frame global illumination. It is
+built on a full `VK_KHR_ray_tracing_pipeline` (raygen / miss / closest-hit
+shaders + shader binding table), not inline `rayQuery` in the existing
+raster shaders. The full pipeline needs more up-front infrastructure, but
+it is the architecture that scales to multi-bounce GI and per-material hit
+shaders. The raster path stays the default, and every RT feature sits
+behind a toggle for A/B comparison.
+
+- **Phase 24 — RT infrastructure + RT Debug view** (Planned): prefer an
+  RT-capable discrete GPU (this machine also has an AMD iGPU, and device
+  selection currently takes the first suitable one); enable the RT
+  extensions/features; one BLAS per LOD mesh; a per-frame TLAS built from
+  the CPU simulation data; RT pipeline + SBT in a new
+  `PassStage::RayTracing`; an instance-ID debug image in an "RT Debug"
+  ImGui window.
+- **Phase 25 — RT shadows** (Planned): primary rays + shadow ray toward
+  the directional light, A/B against the existing shadow map.
+- **Phase 26 — One-bounce diffuse GI** (Planned): replaces the
+  irradiance-cubemap diffuse ambient term; adds a ground plane (optionally
+  colored walls) so bounce light is actually visible.
+- **Phase 27 — Denoising** (Planned): temporal accumulation + à-trous
+  spatial filter for the 1-sample-per-pixel GI.
+- **Later extensions** (not designed yet): multi-bounce GI, RT reflections
+  replacing the prefiltered-cubemap specular term, a path-traced reference
+  mode, per-material hit groups.
+
 ### Refactor backlog
 
 Surfaced by a full-project review (code + docs) after Phase 23 shipped -
@@ -1182,5 +1216,7 @@ decided whether to change; discussion ongoing.
   now, but per-object material variation (beyond the existing
   push-constant factors) is still future work, not a jump straight to a
   full material system
+- Ray-traced global illumination — the active direction after Phase 23
+  (see "Next direction" under "Open / not yet started" above)
 - Foundation for future rendering experiments
 
