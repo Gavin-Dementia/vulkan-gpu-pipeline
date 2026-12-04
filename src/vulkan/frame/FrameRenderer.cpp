@@ -206,14 +206,18 @@ void FrameRenderer::init(VulkanContext& ctx)
     // of the RT output image against this frame slot's TLAS. The TLAS
     // build and the image layout transitions around it live in
     // recordRayTracingPass(), which also gates the whole stage - this
-    // lambda only ever runs when rtReady() && rtDebugEnabled().
+    // lambda only ever runs when rtReady() && (rtDebugEnabled() ||
+    // RT shadows active). Phase 25: with RT shadows active the shadow
+    // pipeline takes precedence (the image then holds visibility/distance
+    // for pbr.glsl's sceneShadow(), and RT Debug just displays it).
     // =====================================================
     graph->addPass(RGPass{
         "RayTracingPass",
         {},
         [this](VkCommandBuffer cmd)
         {
-            auto& pipe = context->rtDebugPipeline();
+            const bool shadows = rtShadowsActive();
+            auto& pipe = shadows ? context->rtShadowPipeline() : context->rtDebugPipeline();
             VkDescriptorSet set = context->rtDescriptor().set(currentFrame);
 
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.get());
@@ -226,11 +230,26 @@ void FrameRenderer::init(VulkanContext& ctx)
             VkExtent2D ext = context->rtImage().extent();
             float aspect = static_cast<float>(ext.width) / static_cast<float>(ext.height);
 
-            RtCameraPush pc{};
-            pc.invView = glm::inverse(context->camera().getViewMatrix());
-            pc.invProj = glm::inverse(context->camera().getProjectionMatrix(aspect));
-            vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_RAYGEN_BIT_KHR,
-                               0, sizeof(RtCameraPush), &pc);
+            const glm::mat4 invView = glm::inverse(context->camera().getViewMatrix());
+            const glm::mat4 invProj = glm::inverse(context->camera().getProjectionMatrix(aspect));
+            if (shadows)
+            {
+                // Same normalized direction SceneData.lightDirection gets.
+                RtShadowPush pc{};
+                pc.invView  = invView;
+                pc.invProj  = invProj;
+                pc.lightDir = glm::vec4(glm::normalize(context->lightDirection()), 0.0f);
+                vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_RAYGEN_BIT_KHR,
+                                   0, sizeof(RtShadowPush), &pc);
+            }
+            else
+            {
+                RtCameraPush pc{};
+                pc.invView = invView;
+                pc.invProj = invProj;
+                vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_RAYGEN_BIT_KHR,
+                                   0, sizeof(RtCameraPush), &pc);
+            }
 
             pipe.traceRays(cmd, ext.width, ext.height);
         },
@@ -1090,10 +1109,11 @@ void FrameRenderer::recordComputePass(VkCommandBuffer cmd)
 // ===== Ray tracing (Phase 24): outside any render pass. Rebuilds this
 // frame slot's TLAS from the CPU simulation state, then traces into the
 // RT output image. Skipped entirely (zero commands) unless RT is
-// available and the "RT Debug" toggle is on.
+// available and either the "RT Debug" toggle or RT shadows (Phase 25)
+// is on.
 void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
 {
-    if (!context->rtReady() || !context->rtDebugEnabled())
+    if (!context->rtReady() || !(context->rtDebugEnabled() || rtShadowsActive()))
         return;
 
     context->tlas().recordBuild(cmd, currentFrame, context->buildRtInstances());

@@ -71,6 +71,10 @@ set(SHADER_SRC
     ${CMAKE_SOURCE_DIR}/shaders/rtDebug.rgen
     ${CMAKE_SOURCE_DIR}/shaders/rtDebug.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/rtDebug.rchit
+    ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/rtShadowOcclusion.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rchit
 )
 
 set(SHADER_OUT_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/compiled)

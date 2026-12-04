@@ -926,6 +926,26 @@ void VulkanContext::initSceneData()
                                 { "shaders/compiled/rtDebug.rmiss.spv" },
                                 "shaders/compiled/rtDebug.rchit.spv",
                                 sizeof(RtCameraPush));
+
+        // Phase 25 - RT shadows: miss 0 = primary miss, miss 1 = shadow
+        // (occlusion) miss. RtShadowPush is 144 bytes, above the 128 every
+        // implementation guarantees, so check the limit first.
+        VkPhysicalDeviceProperties devProps{};
+        vkGetPhysicalDeviceProperties(device_.getPhysical(), &devProps);
+        if (devProps.limits.maxPushConstantsSize >= sizeof(RtShadowPush))
+        {
+            rtShadowPipeline_.create(device_, rtDescriptor_.layout(),
+                                     "shaders/compiled/rtShadow.rgen.spv",
+                                     { "shaders/compiled/rtShadow.rmiss.spv",
+                                       "shaders/compiled/rtShadowOcclusion.rmiss.spv" },
+                                     "shaders/compiled/rtShadow.rchit.spv",
+                                     sizeof(RtShadowPush));
+            rtShadowPipelineReady_ = true;
+        }
+        else
+        {
+            std::cout << "[RT] shadows unavailable: push constant limit" << std::endl;
+        }
         rtReady_ = true;
         std::cout << "[RT] BLAS built: " << blas_[0].triangleCount() << " / "
                   << blas_[1].triangleCount() << " / " << blas_[2].triangleCount()
@@ -1518,6 +1538,8 @@ void VulkanContext::cleanup()
     skyboxDescriptor_.destroy(device_.get());
     environmentCubemap_.destroy(device_.get());
 
+    rtShadowPipeline_.destroy(device_);
+    rtShadowPipelineReady_ = false;
     rtDebugPipeline_.destroy(device_);
     rtDescriptor_.destroy(device_.get());
     rtImage_.destroy(device_.get());

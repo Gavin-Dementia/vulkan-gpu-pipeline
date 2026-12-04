@@ -86,8 +86,16 @@ private:
     void readbackFrameStats(const FrameContext& frame);
     void recordComputePass(VkCommandBuffer cmd);
     // Phase 24 - TLAS build + RayTracingPass + the RT image's layout
-    // transitions. A no-op unless rtReady() && rtDebugEnabled().
+    // transitions. A no-op unless rtReady() && (rtDebugEnabled() ||
+    // rtShadowsActive()).
     void recordRayTracingPass(VkCommandBuffer cmd);
+
+    // Phase 25 - RT shadows requested and available this frame. Drives
+    // the RT pass's pipeline choice and SceneData.shadowParams.w.
+    bool rtShadowsActive() const
+    {
+        return context->rtShadowsAvailable() && context->rtShadowsEnabled();
+    }
     void recordShadowPass(VkCommandBuffer cmd);
     void recordRefractionCopy(VkCommandBuffer cmd);
     void recordScenePass(VkCommandBuffer cmd);

@@ -415,11 +415,22 @@ public:
     VulkanRtImage&            rtImage()           { return rtImage_; }
     RayTracingDescriptor&     rtDescriptor()      { return rtDescriptor_; }
     VulkanRayTracingPipeline& rtDebugPipeline()   { return rtDebugPipeline_; }
+    VulkanRayTracingPipeline& rtShadowPipeline()  { return rtShadowPipeline_; }
+
+    // Phase 25 - RT shadows are available only when rtReady() and the
+    // shadow pipeline could be created (its 144-byte push constant needs
+    // maxPushConstantsSize > the guaranteed 128).
+    bool rtShadowsAvailable() const { return rtReady_ && rtShadowPipelineReady_; }
 
     // "RT Debug" view toggle (ImGui). Default off: with it off the RT pass
     // records nothing at all, so rendering is identical to pre-Phase-24.
     bool rtDebugEnabled() const      { return rtDebugEnabled_; }
     void setRtDebugEnabled(bool on)  { rtDebugEnabled_ = on; }
+
+    // "Shadows: Shadow map / Ray traced" (Lighting window). Default off =
+    // shadow map. Only takes effect when rtShadowsAvailable().
+    bool rtShadowsEnabled() const     { return rtShadowsEnabled_; }
+    void setRtShadowsEnabled(bool on) { rtShadowsEnabled_ = on; }
 
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
@@ -527,6 +538,9 @@ private:
     VulkanRtImage             rtImage_;          // sized to sceneColorTarget_
     RayTracingDescriptor      rtDescriptor_;
     VulkanRayTracingPipeline  rtDebugPipeline_;
+    VulkanRayTracingPipeline  rtShadowPipeline_;   // Phase 25
+    bool                      rtShadowPipelineReady_ = false;
+    bool                      rtShadowsEnabled_ = false;
     // Phase 25 - RtGeometryEntry[3] (lods_[i] vertex/index device
     // addresses), RT set binding 2. HOST_VISIBLE|HOST_COHERENT, written once.
     VulkanBuffer              rtGeometryTable_;
