@@ -68,6 +68,9 @@ set(SHADER_SRC
     ${CMAKE_SOURCE_DIR}/shaders/irradianceConvolve.frag
     ${CMAKE_SOURCE_DIR}/shaders/prefilterEnv.frag
     ${CMAKE_SOURCE_DIR}/shaders/brdfLUT.frag
+    ${CMAKE_SOURCE_DIR}/shaders/rtDebug.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/rtDebug.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/rtDebug.rchit
 )
 
 set(SHADER_OUT_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/compiled)
@@ -87,12 +90,22 @@ set(SPIRV_SHADERS)
 foreach(SHADER ${SHADER_SRC})
 
     get_filename_component(FILE_NAME ${SHADER} NAME)
+    get_filename_component(FILE_EXT ${SHADER} LAST_EXT)
     set(SPIRV_OUTPUT ${SHADER_OUT_DIR}/${FILE_NAME}.spv)
+
+    # Ray tracing stages (GL_EXT_ray_tracing) need SPIR-V 1.4+, i.e. a
+    # Vulkan 1.2+ target env. Scoped to RT stages only so every existing
+    # shader keeps compiling to exactly the same SPIR-V as before.
+    set(SHADER_TARGET_ENV)
+    if(FILE_EXT STREQUAL ".rgen" OR FILE_EXT STREQUAL ".rmiss" OR FILE_EXT STREQUAL ".rchit")
+        set(SHADER_TARGET_ENV --target-env=vulkan1.3)
+    endif()
 
     add_custom_command(
         OUTPUT ${SPIRV_OUTPUT}
         COMMAND ${GLSLC_EXECUTABLE}
         ${SHADER}
+        ${SHADER_TARGET_ENV}
         -I ${SHADER_COMMON_DIR}
         -o ${SPIRV_OUTPUT}
         DEPENDS ${SHADER} ${SHADER_COMMON_HEADERS}
@@ -193,6 +206,9 @@ set(VULKAN_TEXTURE_SRC
 set(VULKAN_RAYTRACING_SRC
     src/vulkan/raytracing/RayTracingFunctions.cpp
     src/vulkan/raytracing/VulkanAccelerationStructure.cpp
+    src/vulkan/raytracing/VulkanRtImage.cpp
+    src/vulkan/raytracing/RayTracingDescriptor.cpp
+    src/vulkan/raytracing/VulkanRayTracingPipeline.cpp
 )
 
 # =========================================================

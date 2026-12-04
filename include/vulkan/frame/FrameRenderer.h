@@ -80,6 +80,9 @@ private:
     // buffer begin/end/submit/present.
     void readbackFrameStats(const FrameContext& frame);
     void recordComputePass(VkCommandBuffer cmd);
+    // Phase 24 - TLAS build + RayTracingPass + the RT image's layout
+    // transitions. A no-op unless rtReady() && rtDebugEnabled().
+    void recordRayTracingPass(VkCommandBuffer cmd);
     void recordShadowPass(VkCommandBuffer cmd);
     void recordRefractionCopy(VkCommandBuffer cmd);
     void recordScenePass(VkCommandBuffer cmd);

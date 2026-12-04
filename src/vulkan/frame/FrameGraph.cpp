@@ -67,6 +67,16 @@ void FrameGraph::executeCompute(VkCommandBuffer cmd)
     }
 }
 
+void FrameGraph::executeRayTracing(VkCommandBuffer cmd)
+{
+    for (int idx : executionOrder)
+    {
+        auto& pass = passes[idx];
+        if (pass.stage == PassStage::RayTracing && pass.execute)
+            pass.execute(cmd);
+    }
+}
+
 void FrameGraph::executeShadow(VkCommandBuffer cmd)
 {
     for (int idx : executionOrder)

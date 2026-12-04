@@ -36,6 +36,9 @@
 #include "vulkan/descriptor/IBLDescriptor.h"
 #include "vulkan/lighting/SceneData.h"
 #include "vulkan/raytracing/VulkanAccelerationStructure.h"
+#include "vulkan/raytracing/VulkanRtImage.h"
+#include "vulkan/raytracing/RayTracingDescriptor.h"
+#include "vulkan/raytracing/VulkanRayTracingPipeline.h"
 
 
 class VulkanContext
@@ -91,7 +94,8 @@ public:
     // further - ImGui's own cost isn't worth a 5th timestamp marker).
     struct GpuTiming
     {
-        float cullingMs  = 0.0f;
+        float cullingMs    = 0.0f;
+        float rayTracingMs = 0.0f;   // Phase 24 - ~0 whenever the RT pass is skipped
         float shadowMs   = 0.0f;
         float graphicsMs = 0.0f;
         float totalMs    = 0.0f;
@@ -408,6 +412,14 @@ public:
     bool rtReady() const { return rtReady_; }
     VulkanTlas& tlas() { return tlas_; }
     const VulkanBlas& blas(int lod) const { return blas_[lod]; }
+    VulkanRtImage&            rtImage()           { return rtImage_; }
+    RayTracingDescriptor&     rtDescriptor()      { return rtDescriptor_; }
+    VulkanRayTracingPipeline& rtDebugPipeline()   { return rtDebugPipeline_; }
+
+    // "RT Debug" view toggle (ImGui). Default off: with it off the RT pass
+    // records nothing at all, so rendering is identical to pre-Phase-24.
+    bool rtDebugEnabled() const      { return rtDebugEnabled_; }
+    void setRtDebugEnabled(bool on)  { rtDebugEnabled_ = on; }
 
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
@@ -510,7 +522,11 @@ private:
     // TLAS. Only created when device_.rayTracingSupported().
     std::array<VulkanBlas, 3> blas_;
     VulkanTlas                tlas_;
+    VulkanRtImage             rtImage_;          // sized to sceneColorTarget_
+    RayTracingDescriptor      rtDescriptor_;
+    VulkanRayTracingPipeline  rtDebugPipeline_;
     bool                      rtReady_ = false;
+    bool                      rtDebugEnabled_ = false;
     float boundingSphereRadius_ = 0.0f;   // computed from LOD0's mesh bounds, see initSceneData()
     float collisionRadius_      = 0.0f;   // independent of boundingSphereRadius_, see accessor comment above
     float restitution_          = 0.3f;   // mutual-collision bounciness, see accessor comment above

@@ -877,6 +877,16 @@ void VulkanContext::initSceneData()
         // +1 for the projectile, which is only present while active, so
         // the per-frame instance count varies between 343 and 344.
         tlas_.create(device_, OBJECT_COUNT + 1);
+
+        rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                        sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
+        rtDescriptor_.create(device_.get());
+        for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
+            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view());
+        rtDebugPipeline_.create(device_, rtDescriptor_.layout(),
+                                "shaders/compiled/rtDebug.rgen.spv",
+                                "shaders/compiled/rtDebug.rmiss.spv",
+                                "shaders/compiled/rtDebug.rchit.spv");
         rtReady_ = true;
         std::cout << "[RT] BLAS built: " << blas_[0].triangleCount() << " / "
                   << blas_[1].triangleCount() << " / " << blas_[2].triangleCount()
@@ -1469,6 +1479,9 @@ void VulkanContext::cleanup()
     skyboxDescriptor_.destroy(device_.get());
     environmentCubemap_.destroy(device_.get());
 
+    rtDebugPipeline_.destroy(device_);
+    rtDescriptor_.destroy(device_.get());
+    rtImage_.destroy(device_.get());
     tlas_.destroy(device_);
     for (int i = 0; i < 3; i++)
         blas_[i].destroy(device_);

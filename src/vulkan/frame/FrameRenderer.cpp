@@ -197,6 +197,42 @@ void FrameRenderer::init(VulkanContext& ctx)
     });
 
     // =====================================================
+    // RayTracingPass (Phase 24) - RT Debug view: one camera ray per pixel
+    // of the RT output image against this frame slot's TLAS. The TLAS
+    // build and the image layout transitions around it live in
+    // recordRayTracingPass(), which also gates the whole stage - this
+    // lambda only ever runs when rtReady() && rtDebugEnabled().
+    // =====================================================
+    graph->addPass(RGPass{
+        "RayTracingPass",
+        {},
+        [this](VkCommandBuffer cmd)
+        {
+            auto& pipe = context->rtDebugPipeline();
+            VkDescriptorSet set = context->rtDescriptor().set(currentFrame);
+
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.get());
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.layout(),
+                                    0, 1, &set, 0, nullptr);
+
+            // Same view/projection the scene pass uses this frame; the RT
+            // image is always sized to sceneColorTarget_, so its aspect
+            // ratio is the scene's.
+            VkExtent2D ext = context->rtImage().extent();
+            float aspect = static_cast<float>(ext.width) / static_cast<float>(ext.height);
+
+            RtCameraPush pc{};
+            pc.invView = glm::inverse(context->camera().getViewMatrix());
+            pc.invProj = glm::inverse(context->camera().getProjectionMatrix(aspect));
+            vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_RAYGEN_BIT_KHR,
+                               0, sizeof(RtCameraPush), &pc);
+
+            pipe.traceRays(cmd, ext.width, ext.height);
+        },
+        PassStage::RayTracing
+    });
+
+    // =====================================================
     // ShadowPass - depth-only render from the light's point of view.
     // Draws the grid instances that survive GPUCullingPass's light-
     // frustum test (culling.comp's ShadowVisible/ShadowIndirect output,
@@ -855,6 +891,10 @@ void FrameRenderer::init(VulkanContext& ctx)
             {
                 const auto& timing = context->gpuTiming();
                 ImGui::Text("Culling (Compute): %.3f", timing.cullingMs);
+                if (context->rtReady())
+                    ImGui::Text("Ray Tracing:       %.3f", timing.rayTracingMs);
+                else
+                    ImGui::Text("Ray Tracing:       N/A");
                 ImGui::Text("Shadow Pass:       %.3f", timing.shadowMs);
                 ImGui::Text("Graphics (Geo+UI): %.3f", timing.graphicsMs);
                 ImGui::Text("Total GPU:         %.3f", timing.totalMs);
@@ -956,9 +996,9 @@ void FrameRenderer::readbackFrameStats(const FrameContext& frame)
     // MAX_FRAMES calls).
     if (context->device().supportsTimestampQueries() && frameCounter_ >= frames.size())
     {
-        uint64_t timestamps[4];
+        uint64_t timestamps[5];
         VkResult qr = vkGetQueryPoolResults(
-            context->device().get(), frame.queryPool, 0, 4,
+            context->device().get(), frame.queryPool, 0, 5,
             sizeof(timestamps), timestamps, sizeof(uint64_t),
             VK_QUERY_RESULT_64_BIT
         );
@@ -967,10 +1007,11 @@ void FrameRenderer::readbackFrameStats(const FrameContext& frame)
         {
             float toMs = context->device().timestampPeriodNs() / 1e6f;
             VulkanContext::GpuTiming timing{};
-            timing.cullingMs  = (timestamps[1] - timestamps[0]) * toMs;
-            timing.shadowMs   = (timestamps[2] - timestamps[1]) * toMs;
-            timing.graphicsMs = (timestamps[3] - timestamps[2]) * toMs;
-            timing.totalMs    = (timestamps[3] - timestamps[0]) * toMs;
+            timing.cullingMs    = (timestamps[1] - timestamps[0]) * toMs;
+            timing.rayTracingMs = (timestamps[2] - timestamps[1]) * toMs;
+            timing.shadowMs     = (timestamps[3] - timestamps[2]) * toMs;
+            timing.graphicsMs   = (timestamps[4] - timestamps[3]) * toMs;
+            timing.totalMs      = (timestamps[4] - timestamps[0]) * toMs;
             context->setGpuTiming(timing);
         }
     }
@@ -999,6 +1040,60 @@ void FrameRenderer::recordComputePass(VkCommandBuffer cmd)
         VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
         0, 1, &barrier, 0, nullptr, 0, nullptr
     );
+}
+
+// ===== Ray tracing (Phase 24): outside any render pass. Rebuilds this
+// frame slot's TLAS from the CPU simulation state, then traces into the
+// RT output image. Skipped entirely (zero commands) unless RT is
+// available and the "RT Debug" toggle is on.
+void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
+{
+    if (!context->rtReady() || !context->rtDebugEnabled())
+        return;
+
+    context->tlas().recordBuild(cmd, currentFrame, context->buildRtInstances());
+
+    // TLAS build writes -> ray tracing shader reads of that TLAS.
+    VkMemoryBarrier asBarrier{};
+    asBarrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    asBarrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+    asBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+    vkCmdPipelineBarrier(cmd,
+        VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+        0, 1, &asBarrier, 0, nullptr, 0, nullptr);
+
+    // RT image: SHADER_READ_ONLY -> GENERAL for the storage write. The
+    // image is shared by both frame slots, so the source scope covers the
+    // previous frame's ImGui sampling (fragment shader) - a WAR hazard
+    // needs only the execution dependency, hence srcAccessMask = 0.
+    // oldLayout UNDEFINED: every pixel is overwritten, old contents can go.
+    VkImageMemoryBarrier img{};
+    img.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    img.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    img.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    img.image               = context->rtImage().image();
+    img.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    img.oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;
+    img.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
+    img.srcAccessMask       = 0;
+    img.dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+        0, 0, nullptr, 0, nullptr, 1, &img);
+
+    graph->executeRayTracing(cmd);
+
+    // GENERAL -> SHADER_READ_ONLY for the "RT Debug" ImGui window.
+    img.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
+    img.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    img.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    img.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd,
+        VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        0, 0, nullptr, 0, nullptr, 1, &img);
 }
 
 // ===== Shadow: its own render pass, fixed-size shadow map target. Draws
@@ -1326,7 +1421,7 @@ void FrameRenderer::drawFrame()
     {
         // Must reset before first use in this recording, and outside any
         // render pass - both true here, right at the top of the buffer.
-        vkCmdResetQueryPool(frame.commandBuffer, frame.queryPool, 0, 4);
+        vkCmdResetQueryPool(frame.commandBuffer, frame.queryPool, 0, 5);
         vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, frame.queryPool, 0);
     }
 
@@ -1336,11 +1431,17 @@ void FrameRenderer::drawFrame()
     if (timingEnabled)
         vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.queryPool, 1);
 
+    // ===== Ray tracing (Phase 24): outside any render pass, gated inside =====
+    recordRayTracingPass(frame.commandBuffer);
+
+    if (timingEnabled)
+        vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.queryPool, 2);
+
     // ===== Shadow：its own render pass, fixed-size shadow map target =====
     recordShadowPass(frame.commandBuffer);
 
     if (timingEnabled)
-        vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.queryPool, 2);
+        vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.queryPool, 3);
 
     // ===== Phase 23 M1 (docs/roadmap.md): previous-frame scene capture
     // for refractive materials - see recordRefractionCopy(), gated
@@ -1354,7 +1455,7 @@ void FrameRenderer::drawFrame()
     recordUIPass(frame.commandBuffer, imageIndex);
 
     if (timingEnabled)
-        vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.queryPool, 3);
+        vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.queryPool, 4);
 
     vkEndCommandBuffer(frame.commandBuffer);
 
@@ -1513,7 +1614,7 @@ void FrameRenderer::createQueryPools()
     VkQueryPoolCreateInfo info{};
     info.sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
     info.queryType  = VK_QUERY_TYPE_TIMESTAMP;
-    info.queryCount = 4;   // frame start, compute end, shadow end, graphics end
+    info.queryCount = 5;   // frame start, compute end, ray tracing end, shadow end, graphics end
 
     for (auto& frame : frames)
     {
