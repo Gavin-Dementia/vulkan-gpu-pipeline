@@ -1176,10 +1176,18 @@ full design.
 
 ## Open / not yet started
 
-No open feature/bug items currently tracked. The last one (LOD1/LOD2 had
-no real UV data, carried since Phase 8 milestone 2) closed in Phase 23 —
-see that phase's note above and Phase 23's own entry for the full
-history.
+- **Shadow-map "fish-scale" artifact up close** (reported 2026-12-04,
+  not fixed yet). With the camera against an instance, shadow-map shadow
+  edges show rows of rounded steps. The diagnosis: coarse texels (2048²
+  map over the whole scene, bigger after a blast) plus bilinear *depth*
+  interpolation before a manual compare, repeated by the 3×3 PCF. Still
+  to do: compare the same view with "Shadows: Ray traced". First
+  candidate fix: hardware comparison sampling (`sampler2DShadow`). Full
+  write-up: `docs/TECHNICAL_NOTES.md`, "Open items" → shadow mapping.
+
+The previous open item (LOD1/LOD2 had no real UV data, carried since
+Phase 8 milestone 2) closed in Phase 23. See that phase's note above and
+Phase 23's own entry for the full history.
 
 ### Next direction — ray-traced global illumination
 

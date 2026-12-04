@@ -268,7 +268,7 @@ The Vulkan SDK must be installed on the system. All other dependencies are bundl
 | Left click | Fire the projectile at the grid |
 | `R` | Reset the grid to its original formation |
 | `T` | Pause / resume the grid's spin |
-| Hold `Shift` | Reveal the cursor to interact with the ImGui windows (stats overlay, lighting/shadow-bias sliders, shadow map debug preview) |
+| Hold `Shift` | Reveal the cursor to interact with the ImGui windows (stats overlay, lighting/shadow-bias sliders, Shadows: Shadow map / Ray traced, shadow map + RT debug previews) |
 | `Esc` | Quit |
 
 ---
@@ -289,6 +289,7 @@ Image count: 3
 [ObjLoader] 590 unique vertices, 2904 indices (from assets/suzanne_pbr.obj), recentered by (...), bounding radius ...
 [ObjLoader] 215 unique vertices, 867 indices (from assets/suzanne_lod1_uv.obj), recentered by (...), bounding radius ...
 [ObjLoader] 80 unique vertices, 228 indices (from assets/suzanne_lod2_uv.obj), recentered by (...), bounding radius ...
+[RT] shadows unavailable: push constant limit  (only on a GPU with maxPushConstantsSize < 144)
 [RT] BLAS built: 968 / 289 / 76 triangles      (only when ray tracing is on)
 ...
 Vulkan Context initialized
@@ -298,6 +299,6 @@ Application mainLoop
 ```
 
 A window opens rendering the Suzanne model with GPU-driven frustum culling, dynamic LOD
-switching, Cook-Torrance PBR lighting with shadow mapping, and a mouse-fired projectile
-that scatters the grid on impact.
+switching, Cook-Torrance PBR lighting with shadow mapping (optionally ray-traced
+shadows on an RT GPU), and a mouse-fired projectile that scatters the grid on impact.
 

@@ -25,7 +25,9 @@ Application
     ├── initCore()              instance → device → swapchain → depth →
     │                            renderpass → pipeline → framebuffer
     ├── initSceneData()         3× OBJ load (LOD0/1/2), vertex/index
-    │                            buffer per LOD, 7×7×7 instance grid
+    │                            buffer per LOD, 7×7×7 instance grid;
+    │                            with RT: BLAS per LOD, per-slot TLAS,
+    │                            RT pipelines (see §48, §49)
     └── initCullingResources()  shared object buffer, 3× {visible-
                                  instance buffer, indirect draw buffer}
                                  (one pair per LOD — see §15), frustum
@@ -36,13 +38,18 @@ Application
                 │                     frustum test, then fine per-object
                 │                     frustum test + screen-space-size LOD
                 │                     fan-out (see §31, §32)
+                ├── RayTracingPass   [RayTracing, only with RT and RT Debug
+                │                     or RT shadows on] — TLAS rebuild +
+                │                     RT Debug view or RT shadow rays
+                │                     (see §48, §49)
                 ├── ShadowPass       [Shadow, own render pass] — depth-only,
                 │                     draws all instances from the light's
                 │                     view (see §22)
                 ├── GeometryPass     [Graphics, depends on CullingPass +
                 │                     ShadowPass] — skybox draw (see §33)
                 │                     + 1 indexed-indirect draw per LOD,
-                │                     samples the shadow map; renders to
+                │                     samples the shadow map (or the RT
+                │                     shadow image, §49); renders to
                 │                     the offscreen scene target, not the
                 │                     swapchain directly (see §24)
                 └── ImGuiPass        [UI, own render pass = the swapchain's]
@@ -3719,10 +3726,11 @@ saturates above 1 in that display, so it reads as yellow (lit) / green
 **Look.** Shadows land where the shadow map puts them, but with hard
 edges. RT also shows self-shadowing (brow over the eye sockets, faces
 occluded by a diagonal neighbour two rows up) that the shadow map's
-slope bias + 3×3 PCF hides. The face-normal light test also makes the
-terminator follow triangle facets on curved areas; the smooth-normal
-`NdotL` term keeps that dim. Soft shadows (area light / multiple samples
-+ denoise) are deferred to Phase 27's denoiser.
+slope bias + 3×3 PCF hides. The light-facing test uses the smooth
+normal, and the shadow ray starts from a terminator-corrected origin (see
+"Shadow terminator" above), so the lit/unlit boundary no longer follows
+triangle facets. Soft shadows (area light / multiple samples + denoise)
+are deferred to Phase 27's denoiser.
 
 **Cost.** "Ray Tracing" GPU timestamp in RT-shadows mode: **0.15–0.17
 ms** (RTX 5070 Ti, ~904×684 viewport; includes the TLAS rebuild and 2
@@ -3791,6 +3799,32 @@ rays/pixel), against ~0.145 ms for the 1-ray RT Debug view.
   the scene-radius computation only considers grid instances, not the
   projectile's own position (§29) — a deliberate, accepted omission, not
   an oversight.
+  **Open (reported 2026-12-04): "fish-scale" artifact at shadow edges up
+  close.** With the camera right against an instance (most visible after
+  a blast), shadow-map shadow edges show rows of overlapping rounded steps.
+  The diagnosis is analysis of a paused frame only; no fix was tried, and
+  the RT-shadows comparison (below) hasn't been done yet. It has three
+  stacked causes:
+  (1) *Resolution aliasing.* The 2048² map covers the whole scene
+  orthographically, with radius ≥ 24 that grows with blast scatter
+  (§29). That is ≥ ~0.023 units per texel, so up close one texel covers
+  many pixels, stretched further at grazing light angles.
+  (2) *Curved steps.* The shadow sampler is `LINEAR` with
+  `compareEnable = VK_FALSE` (`VulkanShadowMap.cpp`), so `calcShadow()`
+  compares against bilinearly *interpolated depth*. Across an occluder
+  edge that interpolated depth crosses the receiver's depth along a
+  curve, not a texel-aligned line.
+  (3) *Nine copies of that curve.* The 3×3 PCF taps are one texel apart,
+  so the curve is repeated nine times, giving the scale pattern.
+  To confirm: the same view with "Shadows: Ray traced" (Phase 25, §49)
+  should show none of it, because RT doesn't sample the shadow map.
+  Candidate fixes, cheapest first:
+  (a) hardware comparison sampling (`compareEnable = VK_TRUE` +
+  `sampler2DShadow`), which compares before filtering, so the curves
+  become smooth gradients;
+  (b) fit the light frustum to the camera's visible region instead of
+  the whole scene;
+  (c) cascaded shadow maps.
 - **LOD is implemented** (§15) as 3 buckets, runtime-tunable since §26
   (data, not a shader constant), screen-space-projected-size-based since
   §32 (not a flat world-space distance), and `lod2ScreenSize_`'s default
