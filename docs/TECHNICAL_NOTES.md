@@ -3728,6 +3728,14 @@ size.
   explicit instruction, not this document's own judgment that
   texture-off is the better permanent default (see §44's own
   interview-relevant note).
+- **Ray tracing is infrastructure-only as of §48 (Phase 24)** — BLAS/TLAS,
+  RT pipeline + SBT and an instance-ID "RT Debug" view exist, but nothing
+  is lit by RT yet (RT shadows, one-bounce GI and denoising are Phases
+  25-27). Known simplifications: every grid instance is traced with
+  LOD0's BLAS regardless of its raster LOD, so silhouettes can differ
+  slightly where raster drew LOD1/LOD2; transparent/refractive instances
+  are traced as opaque; the TLAS is fully rebuilt every frame rather than
+  refit.
 
 ---
 

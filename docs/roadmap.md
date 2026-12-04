@@ -1147,7 +1147,7 @@ history.
 
 ### Next direction — ray-traced global illumination
 
-**Status: Planned** (design:
+**Status: In progress — Phase 24 complete, Phases 25-27 planned** (design:
 `docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`)
 
 The only indirect light today is Phase 15's IBL. It is sky light only,

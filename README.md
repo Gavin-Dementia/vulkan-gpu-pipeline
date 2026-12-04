@@ -272,6 +272,7 @@ The Vulkan SDK must be installed on the system. All other dependencies are bundl
 ```
 [Vulkan] Instance created successfully
 [Vulkan] Surface created successfully
+[VulkanDevice] Using <GPU name> (ray tracing: on|off)
 [Vulkan] Swapchain created successfully
 Image count: 3
 [Texture] loaded assets/test_texture.png (512x512)
@@ -282,6 +283,7 @@ Image count: 3
 [ObjLoader] 590 unique vertices, 2904 indices (from assets/suzanne_pbr.obj), recentered by (...), bounding radius ...
 [ObjLoader] 215 unique vertices, 867 indices (from assets/suzanne_lod1_uv.obj), recentered by (...), bounding radius ...
 [ObjLoader] 80 unique vertices, 228 indices (from assets/suzanne_lod2_uv.obj), recentered by (...), bounding radius ...
+[RT] BLAS built: 968 / 289 / 76 triangles      (only when ray tracing is on)
 ...
 Vulkan Context initialized
 [FrameRenderer] initialized (FrameGraph Stage B)
