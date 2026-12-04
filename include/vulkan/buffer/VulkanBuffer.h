@@ -22,6 +22,13 @@ public:
     
     VkBuffer get() const { return buffer_; }
 
+    // Only valid for buffers created with
+    // VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (create() then also
+    // allocates with VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT automatically) -
+    // and that usage is only legal when VulkanDevice::rayTracingSupported()
+    // enabled the bufferDeviceAddress feature.
+    VkDeviceAddress deviceAddress(VkDevice device) const;
+
 private:
     VkBuffer buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory memory_ = VK_NULL_HANDLE;

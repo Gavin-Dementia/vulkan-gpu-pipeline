@@ -31,6 +31,15 @@ void VulkanBuffer::create(
         properties
     );
 
+    // Phase 24 - a buffer whose address is queried (AS build inputs, SBT,
+    // TLAS instances, scratch) must have its memory allocated with the
+    // device-address flag too, not just the buffer usage bit.
+    VkMemoryAllocateFlagsInfo flagsInfo{};
+    flagsInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+    flagsInfo.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)
+        allocInfo.pNext = &flagsInfo;
+
     if (vkAllocateMemory(device, &allocInfo, nullptr, &memory_) != VK_SUCCESS)
         throw std::runtime_error("Failed to allocate buffer memory");
 
@@ -54,6 +63,14 @@ void VulkanBuffer::destroy(VkDevice device)
 
     vkDestroyBuffer(device, buffer_, nullptr);
     vkFreeMemory(device, memory_, nullptr);
+}
+
+VkDeviceAddress VulkanBuffer::deviceAddress(VkDevice device) const
+{
+    VkBufferDeviceAddressInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+    info.buffer = buffer_;
+    return vkGetBufferDeviceAddress(device, &info);
 }
 
 void VulkanBuffer::upload(VkDevice device, const void* data, VkDeviceSize size)

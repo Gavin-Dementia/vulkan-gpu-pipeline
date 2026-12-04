@@ -815,6 +815,16 @@ void VulkanContext::initSceneData()
         "assets/suzanne_lod2_uv.obj"
     };
 
+    // Phase 24 - with RT, mesh buffers double as BLAS build inputs (and,
+    // from Phase 26, as storage buffers the closest-hit shader fetches
+    // vertex attributes from by device address). Without RT these bits
+    // would be illegal (bufferDeviceAddress isn't enabled), so stay 0.
+    const VkBufferUsageFlags rtMeshUsage = device_.rayTracingSupported()
+        ? (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+           VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
+        : 0;
+
     for (int i = 0; i < 3; i++)
     {
         auto mesh = ObjLoader::load(lodPaths[i]);
@@ -822,13 +832,13 @@ void VulkanContext::initSceneData()
         lods_[i].vertexBuffer.create(
             device_.getPhysical(), device_.get(),
             commandPool_.get(), device_.getGraphicsQueue(),
-            mesh.vertices
+            mesh.vertices, rtMeshUsage
         );
 
         lods_[i].indexBuffer.create(
             device_.getPhysical(), device_.get(),
             commandPool_.get(), device_.getGraphicsQueue(),
-            mesh.indices
+            mesh.indices, rtMeshUsage
         );
 
         // LOD0 is the most detailed variant, so its bounds are the most
@@ -851,6 +861,26 @@ void VulkanContext::initSceneData()
         if (i == 0)      lod0TriangleCount_ = triangleCount;
         else if (i == 1) lod1TriangleCount_ = triangleCount;
         else             lod2TriangleCount_ = triangleCount;
+
+        if (device_.rayTracingSupported())
+        {
+            blas_[i].build(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                           lods_[i].vertexBuffer.deviceAddress(device_.get()),
+                           static_cast<uint32_t>(mesh.vertices.size()),
+                           lods_[i].indexBuffer.deviceAddress(device_.get()),
+                           static_cast<uint32_t>(mesh.indices.size()));
+        }
+    }
+
+    if (device_.rayTracingSupported())
+    {
+        // +1 for the projectile, which is only present while active, so
+        // the per-frame instance count varies between 343 and 344.
+        tlas_.create(device_, OBJECT_COUNT + 1);
+        rtReady_ = true;
+        std::cout << "[RT] BLAS built: " << blas_[0].triangleCount() << " / "
+                  << blas_[1].triangleCount() << " / " << blas_[2].triangleCount()
+                  << " triangles\n";
     }
 
     // Mesh-detail-derived LOD2 threshold default (§40): lod1ScreenSize_
@@ -1088,6 +1118,58 @@ void VulkanContext::initCullingResources()
 // =========================================================
 // Grid collision + scatter (Phase 7 milestone 2)
 // =========================================================
+namespace
+{
+// VkTransformMatrixKHR is a 3x4 ROW-major matrix; GLM's mat4 is
+// column-major (m[col][row]). Copying the memory directly would silently
+// transpose the rotation and drop the translation into the wrong slots.
+VkTransformMatrixKHR toVkTransform(const glm::mat4& m)
+{
+    VkTransformMatrixKHR t{};
+    for (int row = 0; row < 3; row++)
+        for (int col = 0; col < 4; col++)
+            t.matrix[row][col] = m[col][row];
+    return t;
+}
+
+VkAccelerationStructureInstanceKHR makeRtInstance(const glm::mat4& m, uint32_t customIndex,
+                                                   VkDeviceAddress blas)
+{
+    VkAccelerationStructureInstanceKHR inst{};
+    inst.transform                              = toVkTransform(m);
+    inst.instanceCustomIndex                    = customIndex;
+    inst.mask                                   = 0xFF;
+    inst.instanceShaderBindingTableRecordOffset = 0;
+    inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+    inst.accelerationStructureReference         = blas;
+    return inst;
+}
+}
+
+std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances() const
+{
+    std::vector<VkAccelerationStructureInstanceKHR> out;
+    out.reserve(OBJECT_COUNT + 1);
+
+    const glm::mat4 spin = glm::rotate(glm::mat4(1.0f), spinAngle_, glm::vec3(0.0f, 1.0f, 0.0f));
+
+    for (uint32_t i = 0; i < OBJECT_COUNT; i++)
+    {
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), instanceCurrentPositions_[i]) * spin;
+        out.push_back(makeRtInstance(m, i, blas_[0].address()));
+    }
+
+    // Projectile: identity model matrix + its position (see
+    // FrameRenderer's projUbo.model / projectileInstanceBuffer_).
+    if (projectile_.isActive())
+    {
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), projectile_.position());
+        out.push_back(makeRtInstance(m, OBJECT_COUNT, blas_[2].address()));
+    }
+
+    return out;
+}
+
 void VulkanContext::updateInstanceSimulation(float deltaTime)
 {
     constexpr float kDampingPerSecond = 0.05f;   // fraction of velocity retained after 1 full second
@@ -1386,6 +1468,11 @@ void VulkanContext::cleanup()
     irradianceCubemap_.destroy(device_.get());
     skyboxDescriptor_.destroy(device_.get());
     environmentCubemap_.destroy(device_.get());
+
+    tlas_.destroy(device_);
+    for (int i = 0; i < 3; i++)
+        blas_[i].destroy(device_);
+    rtReady_ = false;
 
     for (int i = 0; i < 3; i++)
     {

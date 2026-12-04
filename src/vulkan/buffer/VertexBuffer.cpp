@@ -6,7 +6,8 @@ void VertexBuffer::create(
     VkDevice device,
     VkCommandPool pool,
     VkQueue queue,
-    const std::vector<Vertex>& vertices)
+    const std::vector<Vertex>& vertices,
+    VkBufferUsageFlags extraUsage)
 {
     count_ = static_cast<uint32_t>(vertices.size());
     VkDeviceSize size = sizeof(Vertex) * vertices.size();
@@ -25,7 +26,7 @@ void VertexBuffer::create(
     // 3. build GPU vertex buffer
     buffer_.create(
         physical, device, size,
-        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | extraUsage,
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
     );
 

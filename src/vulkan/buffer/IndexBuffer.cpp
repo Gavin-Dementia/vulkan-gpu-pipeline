@@ -6,7 +6,8 @@ void IndexBuffer::create(
     VkDevice device,
     VkCommandPool pool,
     VkQueue queue,
-    const std::vector<uint32_t>& indices)
+    const std::vector<uint32_t>& indices,
+    VkBufferUsageFlags extraUsage)
 {
     count_ = static_cast<uint32_t>(indices.size());
     VkDeviceSize size = sizeof(uint32_t) * indices.size();
@@ -21,7 +22,7 @@ void IndexBuffer::create(
 
     buffer_.create(
         physical, device, size,
-        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,  // ← 关键差异
+        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | extraUsage,  // ← 关键差异
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
     );
 

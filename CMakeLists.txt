@@ -192,6 +192,7 @@ set(VULKAN_TEXTURE_SRC
 
 set(VULKAN_RAYTRACING_SRC
     src/vulkan/raytracing/RayTracingFunctions.cpp
+    src/vulkan/raytracing/VulkanAccelerationStructure.cpp
 )
 
 # =========================================================

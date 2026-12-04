@@ -35,6 +35,7 @@
 #include "vulkan/descriptor/CubeSamplerDescriptor.h"
 #include "vulkan/descriptor/IBLDescriptor.h"
 #include "vulkan/lighting/SceneData.h"
+#include "vulkan/raytracing/VulkanAccelerationStructure.h"
 
 
 class VulkanContext
@@ -401,6 +402,22 @@ public:
     void updateInstanceSimulation(float deltaTime);
     void resetInstanceFormation();
 
+    // Phase 24 - ray tracing. rtReady() is false whenever the GPU lacks RT
+    // (or RENDERER_DISABLE_RT=1), in which case none of the RT objects
+    // below exist and nothing may touch them.
+    bool rtReady() const { return rtReady_; }
+    VulkanTlas& tlas() { return tlas_; }
+    const VulkanBlas& blas(int lod) const { return blas_[lod]; }
+
+    // TLAS instances for this frame, built from the same CPU state
+    // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
+    // raster): every grid instance uses LOD0's BLAS with transform
+    // translate(instanceCurrentPositions_[i]) * rotateY(spinAngle_) - the
+    // same thing triangle.vert computes as ubo.model * pos + instancePos.
+    // instanceCustomIndex = grid index; the projectile, while active, is
+    // appended with LOD2's BLAS and instanceCustomIndex = OBJECT_COUNT.
+    std::vector<VkAccelerationStructureInstanceKHR> buildRtInstances() const;
+
     // The render/culling bounding sphere radius itself - the same value
     // culling.comp's LOD screen-size test uses (via the object buffer),
     // exposed so the CPU can reproduce that same screen-size-to-distance
@@ -488,6 +505,12 @@ private:
     std::vector<glm::vec3>    instanceVelocities_;        // per-instance blast velocity, size OBJECT_COUNT
 
     std::array<LODMesh, 3> lods_;
+
+    // Phase 24 - one BLAS per LOD mesh (built once), one per-frame-slot
+    // TLAS. Only created when device_.rayTracingSupported().
+    std::array<VulkanBlas, 3> blas_;
+    VulkanTlas                tlas_;
+    bool                      rtReady_ = false;
     float boundingSphereRadius_ = 0.0f;   // computed from LOD0's mesh bounds, see initSceneData()
     float collisionRadius_      = 0.0f;   // independent of boundingSphereRadius_, see accessor comment above
     float restitution_          = 0.3f;   // mutual-collision bounciness, see accessor comment above
