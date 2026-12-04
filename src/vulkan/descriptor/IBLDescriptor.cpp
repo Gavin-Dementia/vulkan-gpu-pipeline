@@ -6,13 +6,15 @@ void IBLDescriptor::create(
     VkDevice device,
     VkImageView irradianceCubeView, VkSampler irradianceSampler,
     VkImageView prefilteredCubeView, VkSampler prefilteredSampler,
-    VkImageView brdfLutView, VkSampler brdfLutSampler)
+    VkImageView brdfLutView, VkSampler brdfLutSampler,
+    VkImageView rtImageView, VkSampler rtImageSampler)
 {
     // binding 0: irradiance cubemap (diffuse)
     // binding 1: prefiltered specular cubemap
     // binding 2: BRDF LUT (sampler2D)
-    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
-    for (int i = 0; i < 3; i++)
+    // binding 3: RT output image (sampler2D, Phase 25 RT shadows)
+    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+    for (int i = 0; i < 4; i++)
     {
         bindings[i].binding         = i;
         bindings[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -30,7 +32,7 @@ void IBLDescriptor::create(
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSize.descriptorCount = 3;
+    poolSize.descriptorCount = 4;
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -89,6 +91,25 @@ void IBLDescriptor::create(
     writes[2].pImageInfo      = &brdfInfo;
 
     vkUpdateDescriptorSets(device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+
+    updateRtImage(device, rtImageView, rtImageSampler);
+}
+
+void IBLDescriptor::updateRtImage(VkDevice device, VkImageView rtImageView, VkSampler rtImageSampler)
+{
+    VkDescriptorImageInfo rtInfo{};
+    rtInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    rtInfo.imageView   = rtImageView;
+    rtInfo.sampler     = rtImageSampler;
+
+    VkWriteDescriptorSet write{};
+    write.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet          = set_;
+    write.dstBinding      = 3;
+    write.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.descriptorCount = 1;
+    write.pImageInfo      = &rtInfo;
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
 }
 
 void IBLDescriptor::destroy(VkDevice device)

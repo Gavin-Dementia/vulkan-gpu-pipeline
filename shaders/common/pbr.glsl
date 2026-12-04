@@ -53,6 +53,9 @@ layout(binding = 6) uniform sampler2D aoMap;
 layout(set = 1, binding = 0) uniform samplerCube irradianceMap;
 layout(set = 1, binding = 1) uniform samplerCube prefilteredMap;
 layout(set = 1, binding = 2) uniform sampler2D brdfLUT;
+// Phase 25 - RT output image (R = visibility, G = primary hit distance
+// while RT shadows are on). Always bound; see IBLDescriptor.h.
+layout(set = 1, binding = 3) uniform sampler2D rtShadowImage;
 
 layout(push_constant) uniform MaterialPushConstants {
     vec4 albedo;             // rgb used, a = opacity (transparentPipeline_ only)

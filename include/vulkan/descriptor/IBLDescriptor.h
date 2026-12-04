@@ -9,6 +9,12 @@
 // single-binding CubeSamplerDescriptor M2 used here; CubeSamplerDescriptor
 // itself is untouched and keeps its other uses (skybox draw, bake-pass
 // inputs) unchanged.
+//
+// Phase 25 adds binding 3: the RT output image (VulkanRtImage), read by
+// pbr.glsl's sceneShadow() via texelFetch when RT shadows are on. It
+// lives in this globally-bound set because every lit fragment shader
+// already binds set 1; the RT image is created even without RT support
+// so this binding is always valid.
 class IBLDescriptor
 {
 public:
@@ -16,8 +22,13 @@ public:
         VkDevice device,
         VkImageView irradianceCubeView, VkSampler irradianceSampler,
         VkImageView prefilteredCubeView, VkSampler prefilteredSampler,
-        VkImageView brdfLutView, VkSampler brdfLutSampler
+        VkImageView brdfLutView, VkSampler brdfLutSampler,
+        VkImageView rtImageView, VkSampler rtImageSampler
     );
+
+    // Rewrites binding 3 after the RT image is recreated (scene-target
+    // resize). Caller guarantees the set isn't in use (vkDeviceWaitIdle).
+    void updateRtImage(VkDevice device, VkImageView rtImageView, VkSampler rtImageSampler);
 
     void destroy(VkDevice device);
 

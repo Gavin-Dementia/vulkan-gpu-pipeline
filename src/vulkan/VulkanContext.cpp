@@ -340,14 +340,18 @@ void VulkanContext::resizeSceneTarget(uint32_t width, uint32_t height)
     );
 
     // Phase 24 - the RT output image is always sized to sceneColorTarget_.
-    // Both frame slots' descriptor sets point at it, so both get rewritten
-    // (the TLAS bindings are unchanged). The caller (FrameRenderer) must
-    // also re-register its ImGui texture for the "RT Debug" window.
+    // Phase 25 - it exists with or without RT (IBL set binding 3), so it's
+    // recreated unconditionally and binding 3 rewritten; with RT, both
+    // frame slots' RT descriptor sets point at it too, so both get
+    // rewritten (the TLAS bindings are unchanged). The caller
+    // (FrameRenderer) must also re-register its ImGui texture for the
+    // "RT Debug" window.
+    rtImage_.destroy(device_.get());
+    rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                    sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
+    iblDescriptor_.updateRtImage(device_.get(), rtImage_.view(), rtImage_.sampler());
     if (rtReady_)
     {
-        rtImage_.destroy(device_.get());
-        rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
-                        sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
         for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
             rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view(),
                                  rtGeometryTable_.get(), 3 * sizeof(RtGeometryEntry));
@@ -797,11 +801,19 @@ void VulkanContext::initEnvironment()
     // Bundles all three ambient-lighting textures (irradiance + M2,
     // prefiltered specular + BRDF LUT + M3) into one 3-binding set,
     // bound as descriptor set 1 on the main graphics pipeline.
+    //
+    // Phase 25 - binding 3 is the RT output image, so it's created here
+    // unconditionally (it needs no RT extension: a plain storage+sampled
+    // image), sized to sceneColorTarget_ (created earlier in initCore()).
+    // Without RT it just stays cleared and sceneShadow() never reads it.
+    rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                    sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
     iblDescriptor_.create(
         device_.get(),
         irradianceCubemap_.cubeView(), irradianceCubemap_.sampler(),
         prefilteredCubemap_.cubeView(), prefilteredCubemap_.sampler(),
-        brdfLut_.view(), brdfLut_.sampler()
+        brdfLut_.view(), brdfLut_.sampler(),
+        rtImage_.view(), rtImage_.sampler()
     );
 
     // Persistent skybox pipeline - sampled every frame by GeometryPass's
@@ -892,8 +904,8 @@ void VulkanContext::initSceneData()
         // the per-frame instance count varies between 343 and 344.
         tlas_.create(device_, OBJECT_COUNT + 1);
 
-        rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
-                        sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
+        // rtImage_ already exists - created unconditionally in
+        // initEnvironment() (Phase 25, IBL set binding 3).
         // Phase 25 - per-LOD vertex/index addresses for closest-hit
         // attribute fetch (indexed by the LOD in instanceCustomIndex).
         std::array<RtGeometryEntry, 3> geometry{};
