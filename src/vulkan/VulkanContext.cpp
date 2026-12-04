@@ -338,6 +338,19 @@ void VulkanContext::resizeSceneTarget(uint32_t width, uint32_t height)
     skyboxPipeline_.create(
         device_.get(), sceneColorTarget_.extent(), sceneRenderPass_.get(), skyboxDescriptor_.layout()
     );
+
+    // Phase 24 - the RT output image is always sized to sceneColorTarget_.
+    // Both frame slots' descriptor sets point at it, so both get rewritten
+    // (the TLAS bindings are unchanged). The caller (FrameRenderer) must
+    // also re-register its ImGui texture for the "RT Debug" window.
+    if (rtReady_)
+    {
+        rtImage_.destroy(device_.get());
+        rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                        sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
+        for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
+            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view());
+    }
 }
 
 // =========================================================

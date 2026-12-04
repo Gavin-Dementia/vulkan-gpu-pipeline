@@ -23,7 +23,7 @@ const std::vector<const char*> kRayTracingExtensions = {
 
 // RENDERER_DISABLE_RT=1 forces the non-RT path even on an RT-capable GPU,
 // so the fallback can be verified on a machine that has RT hardware.
-bool rayTracingForceDisabled()
+bool envDisablesRayTracing()
 {
     const char* v = std::getenv("RENDERER_DISABLE_RT");
     return v && std::strcmp(v, "1") == 0;
@@ -63,7 +63,8 @@ void VulkanDevice::pickPhysicalDevice(VkInstance instance)
     // Score instead of taking the first suitable device: on a laptop/desktop
     // with both an iGPU and a discrete GPU, enumeration order isn't a
     // preference order, and only the discrete one may support RT.
-    const bool rtDisabled = rayTracingForceDisabled();
+    const bool rtDisabled = envDisablesRayTracing();
+    rtForceDisabled_ = rtDisabled;
     int bestScore = -1;
 
     for (auto& dev : devices)
@@ -93,7 +94,7 @@ void VulkanDevice::pickPhysicalDevice(VkInstance instance)
         throw std::runtime_error("No suitable GPU found");
 
     std::cout << "[VulkanDevice] Using " << deviceName_
-              << " (ray tracing: " << (rayTracingSupported_ ? "on" : "off") << ")\n";
+              << " (ray tracing: " << (rayTracingSupported_ ? "on" : (rtDisabled ? "off, RENDERER_DISABLE_RT=1" : "off")) << ")\n";
 }
 
 bool VulkanDevice::isDeviceSuitable(VkPhysicalDevice dev)

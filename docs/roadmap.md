@@ -792,8 +792,11 @@ the full design.
   right after that LOD's own `ObjLoader::load()` call.
 - `lod2ScreenSize_`'s startup default is now `lod1ScreenSize_ *
   lod2DetailRatio()` (the LOD2/LOD1 triangle-count ratio) instead of an
-  independent literal - measured at ~19.5px for the current assets
+  independent literal - measured at ~19.5px for the assets at the time
   (968/289/47 triangles for LOD0/1/2), down from the old flat 60px.
+  (Phase 23 later replaced LOD2 with the UV-mapped
+  `suzanne_lod2_uv.obj`, 76 triangles, so the derived default is now
+  higher; the formula is unchanged.)
   `lod1ScreenSize_` stays the one manually-anchored top-level threshold
   - there's no "LOD -1" mesh to derive it from.
 - The "GPU Culling Stats" ImGui window shows the triangle counts/ratio
@@ -1099,6 +1102,42 @@ buffer), but it's no longer unconditionally drawn last. See
 
 ---
 
+## Phase 24 — Ray Tracing Infrastructure + RT Debug View
+
+**Status: Complete**
+
+First step of the ray-traced GI direction (see "Next direction" below).
+It builds the infrastructure and a debug view only; nothing is lit by RT
+yet. See `docs/TECHNICAL_NOTES.md` §48 for the full design.
+
+- `VulkanDevice` scores physical devices (discrete +1000, full RT support
+  +500) instead of taking the first suitable one, so this machine's RTX
+  5070 Ti is chosen over its AMD iGPU. With RT, it enables the three KHR
+  extensions + `bufferDeviceAddress` and loads the KHR entry points.
+  `RENDERER_DISABLE_RT=1` forces the old path for fallback testing.
+- `VulkanBuffer` device-address support; vertex/index buffers become BLAS
+  build inputs on the RT path only.
+- One BLAS per LOD mesh (968 / 289 / 76 triangles), built once. A
+  per-frame-slot TLAS is rebuilt every frame from the same CPU state that
+  feeds `objectBuffer_`: every grid instance uses LOD0's BLAS, and the
+  projectile uses LOD2's while active (343 ↔ 344 instances).
+- `VulkanRayTracingPipeline` (raygen/miss/closest-hit + SBT),
+  `RayTracingDescriptor` (TLAS + storage image, one set per slot),
+  `VulkanRtImage` (RGBA16F, sized to the scene target, recreated on
+  viewport resize).
+- New `PassStage::RayTracing` between Compute and Shadow, recorded by
+  `FrameRenderer::recordRayTracingPass()`. It records nothing unless RT
+  is available **and** the "RT Debug" toggle is on (default off), so
+  default rendering is unchanged.
+- "RT Debug" ImGui window (toggle, TLAS instance count, per-instance-color
+  RT image). A 5th GPU timestamp reports "Ray Tracing" time on its own:
+  ~0.145 ms at the default viewport size.
+- Verified: 0 validation errors with RT on, RT off, and
+  `RENDERER_DISABLE_RT=1`; the RT image lines up with the Viewport; window
+  resize/minimize/restore with the RT view on runs clean.
+
+---
+
 ## Open / not yet started
 
 No open feature/bug items currently tracked. The last one (LOD1/LOD2 had
@@ -1122,13 +1161,8 @@ it is the architecture that scales to multi-bounce GI and per-material hit
 shaders. The raster path stays the default, and every RT feature sits
 behind a toggle for A/B comparison.
 
-- **Phase 24 — RT infrastructure + RT Debug view** (Planned): prefer an
-  RT-capable discrete GPU (this machine also has an AMD iGPU, and device
-  selection currently takes the first suitable one); enable the RT
-  extensions/features; one BLAS per LOD mesh; a per-frame TLAS built from
-  the CPU simulation data; RT pipeline + SBT in a new
-  `PassStage::RayTracing`; an instance-ID debug image in an "RT Debug"
-  ImGui window.
+- **Phase 24 — RT infrastructure + RT Debug view** (Complete — see its
+  own entry above).
 - **Phase 25 — RT shadows** (Planned): primary rays + shadow ray toward
   the directional light, A/B against the existing shadow map.
 - **Phase 26 — One-bounce diffuse GI** (Planned): replaces the

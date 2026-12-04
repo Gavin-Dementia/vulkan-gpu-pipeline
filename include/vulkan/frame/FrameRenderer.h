@@ -43,6 +43,11 @@ private:
     // window can display the live 3D scene (see PassStage::UI).
     VkDescriptorSet sceneViewportSet_ = VK_NULL_HANDLE;
 
+    // Phase 24 - RT output image registered with ImGui for the "RT Debug"
+    // window. VK_NULL_HANDLE when RT isn't available. Re-registered after
+    // every scene-target resize, same as sceneViewportSet_.
+    VkDescriptorSet rtDebugSet_ = VK_NULL_HANDLE;
+
     // One-time default dock layout (Viewport centered, debug windows
     // docked to the right) - applied only on the first UI-stage frame so
     // a manually-rearranged layout isn't stomped on every frame after.

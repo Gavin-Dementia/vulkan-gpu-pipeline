@@ -41,6 +41,12 @@ Application                     — input polling, deltaTime, world-sim tick
                 │                     frustum test + distance-based LOD
                 │                     fan-out (see "Hierarchical /
                 │                     two-stage GPU culling" below)
+                ├── RayTracingPass   [RayTracing stage, Phase 24, outside
+                │                     any render pass; skipped unless RT is
+                │                     available AND "RT Debug" is on] —
+                │                     per-frame TLAS rebuild + one camera
+                │                     ray per pixel into the RT output
+                │                     image (see "Ray tracing" below)
                 ├── ShadowPass       [Shadow stage, own render pass +
                 │                     fixed-resolution framebuffer] —
                 │                     depth-only draw of all instances
@@ -600,8 +606,8 @@ and the `FrameGraph` instance. `drawFrame()`:
    frame's 3 LOD instance counts for the ImGui overlay (see
    `TECHNICAL_NOTES.md` §11 for why this happens here and not
    right after dispatch) and, if the GPU supports timestamp queries, that
-   same frame slot's 4 GPU timestamps (converted to Culling/Shadow/
-   Graphics/Total ms) — same safe-readback timing as the LOD counts,
+   same frame slot's 5 GPU timestamps (converted to Culling/Ray Tracing/
+   Shadow/Graphics/Total ms; the Ray Tracing marker was added in Phase 24) — same safe-readback timing as the LOD counts,
    since the fence wait already guarantees the slot's prior GPU work is
    done (see `TECHNICAL_NOTES.md` §23); acquires the next swapchain image
 2. Resets this frame's timestamp query pool and writes timestamp 0
@@ -650,13 +656,13 @@ lives there rather than inside a `FrameRenderer` pass.
 A DAG of render passes. Each `RGPass` declares:
 - `name`
 - `reads` — indices of passes this one depends on
-- `stage` — `Compute`, `Shadow`, `Graphics`, or `UI`
+- `stage` — `Compute`, `RayTracing`, `Shadow`, `Graphics`, or `UI`
 - `execute` — the actual command-recording lambda
 
 `build()` resolves execution order via Kahn's algorithm (BFS topological
 sort using indegree counts), throwing on cycle detection. `executeCompute()`
-/ `executeShadow()` / `executeGraphics()` / `executeUI()` walk the resolved
-order, filtering by stage.
+/ `executeRayTracing()` / `executeShadow()` / `executeGraphics()` /
+`executeUI()` walk the resolved order, filtering by stage.
 
 ### Camera
 
@@ -958,6 +964,57 @@ Phase 23 entry has the milestone-by-milestone summary.
 
 ---
 
+### Ray tracing (Phase 24: infrastructure + RT Debug view)
+
+First step of the ray-traced GI direction (`roadmap.md`, "Next
+direction"; design in
+`docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`). Phase 24
+only builds the plumbing and a debug view; nothing lit by RT yet.
+
+- **Device selection** (`VulkanDevice`): physical devices are scored
+  (discrete +1000, full RT support +500) instead of taking the first
+  suitable one. With RT, `VK_KHR_acceleration_structure` /
+  `VK_KHR_ray_tracing_pipeline` / `VK_KHR_deferred_host_operations` plus
+  `bufferDeviceAddress` are enabled through a `VkPhysicalDeviceFeatures2`
+  chain, and the KHR entry points are loaded into `RayTracingFunctions`
+  (`VulkanDevice::rt()`). `rayTracingSupported()` gates every RT object.
+  `RENDERER_DISABLE_RT=1` forces the non-RT path for fallback testing.
+- **Buffers**: `VulkanBuffer::create()` chains
+  `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT` whenever the usage includes
+  `SHADER_DEVICE_ADDRESS`; `deviceAddress()` returns it. Vertex/index
+  buffers take an `extraUsage` (AS build input + device address +
+  storage) only on the RT path.
+- **Acceleration structures** (`VulkanAccelerationStructure.h`): one
+  `VulkanBlas` per LOD mesh, built once in `initSceneData()`. `VulkanTlas`
+  holds a TLAS + persistently mapped instance buffer + scratch buffer
+  **per frame-in-flight slot** (`kSlots = 2`), sized for
+  `OBJECT_COUNT + 1`, fully rebuilt every frame (`PREFER_FAST_BUILD`).
+  `VulkanContext::buildRtInstances()` produces the instance list from the
+  same CPU state that feeds `objectBuffer_`: every grid instance uses
+  **LOD0's** BLAS with `translate(instanceCurrentPositions_[i]) *
+  rotateY(spinAngle_)`; the projectile (while active) uses LOD2's BLAS
+  with `instanceCustomIndex = OBJECT_COUNT`.
+- **Pipeline** (`VulkanRayTracingPipeline`): raygen / miss / closest-hit
+  with an SBT (one record per region, regions on
+  `shaderGroupBaseAlignment`). Set 0 is `RayTracingDescriptor` (binding 0
+  TLAS, binding 1 storage image), one set per frame slot. Camera comes in
+  as a 128-byte `RtCameraPush {invView, invProj}`.
+- **Output** (`VulkanRtImage`): RGBA16F, always sized to
+  `sceneColorTarget_` (recreated in `resizeSceneTarget()`). Created
+  cleared and in `SHADER_READ_ONLY_OPTIMAL`, so ImGui can sample it even
+  on frames where the RT pass doesn't run.
+- **Frame**: `FrameRenderer::recordRayTracingPass()` runs between
+  Compute and Shadow: TLAS build → AS barrier → image to `GENERAL` →
+  `RayTracingPass` (bind, push, `vkCmdTraceRaysKHR`) → image back to
+  `SHADER_READ_ONLY_OPTIMAL`. It records nothing unless `rtReady() &&
+  rtDebugEnabled()` (default off), so by default rendering is unchanged.
+- **UI**: "RT Debug" window (docked with the other debug tabs) — toggle,
+  TLAS instance count, and the RT image at the Viewport's aspect ratio.
+  Debug shaders (`shaders/rtDebug.*`) color each instance by a hash of
+  `gl_InstanceCustomIndexEXT`, projectile white.
+
+See `TECHNICAL_NOTES.md` §48 for the reasoning behind these choices.
+
 ## Current Dependency Graph
 
 ```
@@ -996,6 +1053,9 @@ Application
     │     (shadow pass's light-frustum-culled instance set, same shape as a
     │      single LOD's {VisibleInstanceBuffer, IndirectDrawBuffer} - see
     │      "Light-frustum culling for the shadow pass" module notes)
+    ├── blas_[3] / tlas_ / rtImage_ / rtDescriptor_ / rtDebugPipeline_ (Phase 24 -
+    │     only created when VulkanDevice::rayTracingSupported(); see "Ray
+    │     tracing" module notes)
     ├── computePipelineCoarse_ / clusterBuffer_ / clusterVisibleCameraBuffer_ /
     │     clusterVisibleLightBuffer_ (hierarchical culling's coarse pass -
     │     64 clusters, re-uploaded every frame like ObjectBuffer - see
@@ -1096,9 +1156,9 @@ if so (Phase 17, TECHNICAL_NOTES §39) — also apply any scene-target
 resize queued by the previous frame's ImGuiPass (Phase 16, TECHNICAL_NOTES §36)
         │
 Wait Fence → Read back previous frame's 3 LOD instance counts + coarse-
-pass cluster-visible counts (debug overlay) + this frame slot's 4 GPU
-timestamps → Culling/Shadow/Graphics/Total ms (if the GPU supports
-timestamp queries — see TECHNICAL_NOTES §23)
+pass cluster-visible counts (debug overlay) + this frame slot's 5 GPU
+timestamps → Culling/Ray Tracing/Shadow/Graphics/Total ms (if the GPU
+supports timestamp queries — see TECHNICAL_NOTES §23)
         │
 Acquire Swapchain Image (VK_ERROR_OUT_OF_DATE_KHR → recreate + return
                           without submitting, retried next drawFrame() call)
@@ -1140,6 +1200,14 @@ Write timestamp 1 (BOTTOM_OF_PIPE) — closes the Culling interval
         │
 Memory Barrier (SHADER_WRITE → VERTEX_ATTRIBUTE_READ | INDIRECT_COMMAND_READ)
         │
+if rtReady() && rtDebugEnabled(): recordRayTracingPass() (Phase 24) —
+   VulkanTlas::recordBuild(slot, buildRtInstances()) → barrier
+   (AS_BUILD write → RAY_TRACING_SHADER read) → RT image UNDEFINED →
+   GENERAL → RayTracingPass: bind RT pipeline + slot's set, push
+   {invView, invProj}, vkCmdTraceRaysKHR → RT image → SHADER_READ_ONLY
+        │
+Write timestamp 2 (BOTTOM_OF_PIPE) — closes the Ray Tracing interval
+        │
 Begin Shadow Render Pass (own framebuffer, fixed 2048×2048 resolution)
         │
 Shadow: ShadowPass — FrameRenderer::recordShadowPass()
@@ -1151,7 +1219,7 @@ Shadow: ShadowPass — FrameRenderer::recordShadowPass()
         │
 End Shadow Render Pass
         │
-Write timestamp 2 (BOTTOM_OF_PIPE) — closes the Shadow interval
+Write timestamp 3 (BOTTOM_OF_PIPE) — closes the Shadow interval
         │
 Image Memory Barrier (LATE_FRAGMENT_TESTS write → FRAGMENT_SHADER read)
         │
@@ -1206,19 +1274,20 @@ UI: ImGuiPass — FrameRenderer::recordUIPass() — DockSpaceOverViewport +
    dockable "Viewport" window (ImGui::Image samples sceneColorTarget_) +
    stats overlay + live lighting/shadow sliders + shadow map debug
    preview + Transparency section (Grid Alpha / Refraction+IOR / Mixed
-   Materials sliders, Phase 23), all docked beside the Viewport instead
-   of overlapping it
+   Materials sliders, Phase 23) + "RT Debug" window (Phase 24), all
+   docked beside the Viewport instead of overlapping it
         │
 End Swapchain Render Pass
         │
-Write timestamp 3 (BOTTOM_OF_PIPE) — closes the Graphics interval
+Write timestamp 4 (BOTTOM_OF_PIPE) — closes the Graphics interval
         │
 Queue Submit → Present
 ```
 
 **`FrameRenderer::drawFrame()` split** (roadmap.md's "Refactor backlog"
-#1, done): the walkthrough above spans 6 private methods now
-(`readbackFrameStats()`, `recordComputePass()`, `recordShadowPass()`,
+#1, done): the walkthrough above spans 7 private methods now
+(`readbackFrameStats()`, `recordComputePass()`, `recordRayTracingPass()`
+(added in Phase 24), `recordShadowPass()`,
 `recordRefractionCopy()`, `recordScenePass()`, `recordUIPass()`) instead
 of one ~440-line function - `drawFrame()` itself is ~182 lines of pure
 per-frame ordering (resize checks, fence/acquire, one call per pass

@@ -62,6 +62,9 @@ public:
 
     const char* deviceName() const { return deviceName_; }
 
+    // True when RENDERER_DISABLE_RT=1 turned RT off (vs. the GPU lacking it).
+    bool rayTracingForceDisabled() const { return rtForceDisabled_; }
+
 private:
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -77,6 +80,7 @@ private:
     bool  supportsTimestampQueries_ = false;
 
     bool rayTracingSupported_ = false;
+    bool rtForceDisabled_ = false;
     VkPhysicalDeviceRayTracingPipelinePropertiesKHR   rtPipelineProps_{};
     VkPhysicalDeviceAccelerationStructurePropertiesKHR asProps_{};
     RayTracingFunctions rtFns_{};

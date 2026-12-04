@@ -52,6 +52,7 @@ designed around a **FrameGraph DAG** for explicit pass dependency and execution 
 | Refraction / IOR Shading (glass, jelly — previous-frame scene capture) | ✅ off by default — see below |
 | Mixed Opaque + Special-Material Grid Instances (GPU-bucketed) | ✅ off by default — see below |
 | Projectile Transparent Draw-Order Interleaving | ✅ |
+| Hardware Ray Tracing Infrastructure (BLAS/TLAS, RT pipeline + SBT, "RT Debug" view) | ✅ RTX-class GPU required, view off by default — see below |
 
 *Transparency: `VulkanContext::gridAlpha()` selects alpha blending,
 `refractionEnabled()`/`refractionIOR()` select real screen-space
@@ -62,6 +63,14 @@ those two is selected while the rest stays opaque brick (§46). All three
 plus correct back-to-front sorting and projectile draw-order (§47) are
 tunable live from the "GPU Culling Stats" ImGui window's Transparency
 section, default off/opaque so the out-of-the-box look is unchanged.*
+
+*Ray tracing (Phase 24) is the first step toward ray-traced global
+illumination. On a GPU with `VK_KHR_ray_tracing_pipeline`, the renderer
+prefers that GPU, builds BLAS/TLAS every frame from the live grid, and the
+"RT Debug" ImGui window can show a ray-traced instance-ID view to check
+the TLAS against the raster Viewport. Nothing is lit by RT yet. Without
+RT support (or with `RENDERER_DISABLE_RT=1`), every RT feature is
+skipped and rendering is unchanged. See `docs/TECHNICAL_NOTES.md` §48.*
 
 *Textures are off by default: an "Enable Textures" checkbox (also in "GPU
 Culling Stats") switches material texture sampling on, reproducing the
@@ -82,10 +91,13 @@ Application               input polling, deltaTime, world-sim tick
     │                     PBR lighting (SceneData UBO + material push
     │                     constants), grid collision/scatter simulation
     └── FrameRenderer     per-frame sync, command recording
-        └── FrameGraph    DAG of render passes across 4 stages
+        └── FrameGraph    DAG of render passes across 5 stages
             ├── GPUCullingPass  [Compute] coarse per-cluster frustum test,
             │                   then fine per-object frustum test + LOD
             │                   selection (screen-space projected size)
+            ├── RayTracingPass  [RayTracing, Phase 24] per-frame TLAS
+            │                   rebuild + RT Debug view (only when RT is
+            │                   available and the view is enabled)
             ├── ShadowPass      [Shadow, own render pass] depth-only draw
             │                   of all instances from the light's view
             ├── GeometryPass    [Graphics] skybox (procedural-sky cubemap)
@@ -99,7 +111,7 @@ Application               input polling, deltaTime, world-sim tick
             └── ImGuiPass       [UI, own render pass] dockable "Viewport"
                                 window showing GeometryPass's output +
                                 stats overlay + live lighting/shadow
-                                sliders + shadow map debug preview, all
+                                sliders + shadow map / RT debug previews, all
                                 docked beside the Viewport, not overlapping
                                 it (GeometryPass renders to an offscreen
                                 target, not directly to the swapchain)

@@ -713,6 +713,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 ImGui::DockBuilderDockWindow("GPU Culling Stats", dockRight);
                 ImGui::DockBuilderDockWindow("Lighting", dockRight);
                 ImGui::DockBuilderDockWindow("Shadow Map", dockRight);
+                ImGui::DockBuilderDockWindow("RT Debug", dockRight);
 
                 ImGui::DockBuilderFinish(dockspaceId);
             }
@@ -934,6 +935,38 @@ void FrameRenderer::init(VulkanContext& ctx)
             ImGui::Image((ImTextureID)(intptr_t)shadowMapDebugSet_, ImVec2(256.0f, 256.0f));
             ImGui::End();
 
+            // Phase 24 - RT Debug view: one flat color per TLAS instance
+            // (white = projectile). Verifies the TLAS lines up with the
+            // raster Viewport - including after a blast and while spinning -
+            // before any RT lighting depends on it.
+            ImGui::Begin("RT Debug");
+            if (context->rtReady())
+            {
+                bool rtDebug = context->rtDebugEnabled();
+                if (ImGui::Checkbox("Enable RT Debug View", &rtDebug))
+                    context->setRtDebugEnabled(rtDebug);
+
+                if (rtDebug)
+                {
+                    ImGui::Text("TLAS instances: %u", context->tlas().lastInstanceCount());
+
+                    // Fit to the panel width at the Viewport's aspect ratio.
+                    VkExtent2D ext = context->rtImage().extent();
+                    float w = ImGui::GetContentRegionAvail().x;
+                    float h = w * static_cast<float>(ext.height) / static_cast<float>(ext.width);
+                    ImGui::Image((ImTextureID)(intptr_t)rtDebugSet_, ImVec2(w, h));
+                }
+            }
+            else if (context->device().rayTracingForceDisabled())
+            {
+                ImGui::TextWrapped("Ray tracing disabled (RENDERER_DISABLE_RT=1)");
+            }
+            else
+            {
+                ImGui::TextWrapped("Ray tracing not supported on %s", context->device().deviceName());
+            }
+            ImGui::End();
+
             context->imguiLayer().render(cmd);
         },
         PassStage::UI
@@ -955,6 +988,13 @@ void FrameRenderer::init(VulkanContext& ctx)
     // the shadow map preview just above, aimed at the color target instead.
     sceneViewportSet_ = ImGui_ImplVulkan_AddTexture(
         context->sceneColorTarget().view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+    // Phase 24 - "RT Debug" window preview of the RT output image. Only
+    // exists when RT is available; the window shows a text notice otherwise.
+    if (context->rtReady())
+        rtDebugSet_ = ImGui_ImplVulkan_AddTexture(
+            context->rtImage().sampler(), context->rtImage().view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     std::cout << "[FrameRenderer] initialized (FrameGraph Stage B)\n";
 }
@@ -1361,6 +1401,15 @@ void FrameRenderer::drawFrame()
         ImGui_ImplVulkan_RemoveTexture(sceneViewportSet_);
         sceneViewportSet_ = ImGui_ImplVulkan_AddTexture(
             context->sceneColorTarget().view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        // Phase 24 - same reason: resizeSceneTarget() recreated the RT
+        // output image, so the old view this texture ID points at is gone.
+        if (rtDebugSet_ != VK_NULL_HANDLE)
+        {
+            ImGui_ImplVulkan_RemoveTexture(rtDebugSet_);
+            rtDebugSet_ = ImGui_ImplVulkan_AddTexture(
+                context->rtImage().sampler(), context->rtImage().view(),
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
         resizePending_ = false;
     }
 
