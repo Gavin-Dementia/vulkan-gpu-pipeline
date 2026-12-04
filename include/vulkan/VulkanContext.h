@@ -426,8 +426,10 @@ public:
     // raster): every grid instance uses LOD0's BLAS with transform
     // translate(instanceCurrentPositions_[i]) * rotateY(spinAngle_) - the
     // same thing triangle.vert computes as ubo.model * pos + instancePos.
-    // instanceCustomIndex = grid index; the projectile, while active, is
-    // appended with LOD2's BLAS and instanceCustomIndex = OBJECT_COUNT.
+    // instanceCustomIndex bits 0-15 = object index (grid index, or
+    // OBJECT_COUNT for the projectile, appended while active with LOD2's
+    // BLAS), bits 16-17 = BLAS LOD (Phase 25 - selects the geometry-table
+    // entry rtShadow.rchit reads vertices from).
     std::vector<VkAccelerationStructureInstanceKHR> buildRtInstances() const;
 
     // The render/culling bounding sphere radius itself - the same value
@@ -525,6 +527,9 @@ private:
     VulkanRtImage             rtImage_;          // sized to sceneColorTarget_
     RayTracingDescriptor      rtDescriptor_;
     VulkanRayTracingPipeline  rtDebugPipeline_;
+    // Phase 25 - RtGeometryEntry[3] (lods_[i] vertex/index device
+    // addresses), RT set binding 2. HOST_VISIBLE|HOST_COHERENT, written once.
+    VulkanBuffer              rtGeometryTable_;
     bool                      rtReady_ = false;
     bool                      rtDebugEnabled_ = false;
     float boundingSphereRadius_ = 0.0f;   // computed from LOD0's mesh bounds, see initSceneData()

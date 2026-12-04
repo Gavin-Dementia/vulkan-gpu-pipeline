@@ -1,9 +1,10 @@
 #version 460
 #extension GL_EXT_ray_tracing : require
 
-// Flat color per TLAS instance (instanceCustomIndex = grid index, see
-// VulkanContext::buildRtInstances()); the projectile (index 343 ==
-// OBJECT_COUNT) is pure white so it's easy to spot.
+// Flat color per TLAS instance (instanceCustomIndex bits 0-15 = object
+// index, bits 16-17 = BLAS LOD, see VulkanContext::buildRtInstances());
+// the projectile (object index 343 == OBJECT_COUNT) is pure white so it's
+// easy to spot.
 
 layout(location = 0) rayPayloadInEXT vec3 payload;
 
@@ -17,5 +18,6 @@ vec3 hashColor(uint i)
 
 void main()
 {
-    payload = (gl_InstanceCustomIndexEXT == 343) ? vec3(1.0) : hashColor(uint(gl_InstanceCustomIndexEXT));
+    uint objectIndex = uint(gl_InstanceCustomIndexEXT) & 0xFFFFu;
+    payload = (objectIndex == 343u) ? vec3(1.0) : hashColor(objectIndex);
 }

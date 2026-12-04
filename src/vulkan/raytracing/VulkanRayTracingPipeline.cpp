@@ -15,8 +15,12 @@ VkDeviceAddress alignUp64(VkDeviceAddress v, VkDeviceAddress a) { return (v + a 
 }
 
 void VulkanRayTracingPipeline::create(const VulkanDevice& device, VkDescriptorSetLayout setLayout,
-                                      const char* rgenPath, const char* rmissPath, const char* rchitPath)
+                                      const char* rgenPath, const std::vector<const char*>& missPaths,
+                                      const char* rchitPath, uint32_t pushConstantSize)
 {
+    if (missPaths.empty())
+        throw std::runtime_error("VulkanRayTracingPipeline: at least one miss shader required");
+
     device_ = &device;
     VkDevice dev = device.get();
 
@@ -24,7 +28,7 @@ void VulkanRayTracingPipeline::create(const VulkanDevice& device, VkDescriptorSe
     VkPushConstantRange push{};
     push.stageFlags = VK_SHADER_STAGE_RAYGEN_BIT_KHR;
     push.offset     = 0;
-    push.size       = sizeof(RtCameraPush);
+    push.size       = pushConstantSize;
 
     VkPipelineLayoutCreateInfo layoutInfo{};
     layoutInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -35,39 +39,48 @@ void VulkanRayTracingPipeline::create(const VulkanDevice& device, VkDescriptorSe
     if (vkCreatePipelineLayout(dev, &layoutInfo, nullptr, &layout_) != VK_SUCCESS)
         throw std::runtime_error("VulkanRayTracingPipeline: failed to create layout");
 
-    // ---- stages: 0 = raygen, 1 = miss, 2 = closest-hit
-    VkShaderModule rgen  = ShaderLoader::load(dev, rgenPath);
-    VkShaderModule rmiss = ShaderLoader::load(dev, rmissPath);
-    VkShaderModule rchit = ShaderLoader::load(dev, rchitPath);
+    // ---- stages (and groups, 1:1): 0 = raygen, 1..N = miss, N+1 = closest-hit
+    const uint32_t missCount = static_cast<uint32_t>(missPaths.size());
+    const uint32_t hitIndex  = 1 + missCount;
 
-    std::array<VkPipelineShaderStageCreateInfo, 3> stages{};
-    const VkShaderStageFlagBits stageBits[3] = {
-        VK_SHADER_STAGE_RAYGEN_BIT_KHR, VK_SHADER_STAGE_MISS_BIT_KHR, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR };
-    const VkShaderModule modules[3] = { rgen, rmiss, rchit };
-    for (int i = 0; i < 3; i++)
+    std::vector<VkShaderModule> modules;
+    modules.push_back(ShaderLoader::load(dev, rgenPath));
+    for (const char* p : missPaths)
+        modules.push_back(ShaderLoader::load(dev, p));
+    modules.push_back(ShaderLoader::load(dev, rchitPath));
+
+    std::vector<VkPipelineShaderStageCreateInfo> stages(modules.size());
+    for (uint32_t i = 0; i < modules.size(); i++)
     {
         stages[i].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stages[i].stage  = stageBits[i];
+        stages[i].stage  = (i == 0)        ? VK_SHADER_STAGE_RAYGEN_BIT_KHR
+                         : (i == hitIndex) ? VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR
+                                           : VK_SHADER_STAGE_MISS_BIT_KHR;
         stages[i].module = modules[i];
         stages[i].pName  = "main";
     }
 
-    // ---- groups: raygen (general), miss (general), hit (triangles)
-    std::array<VkRayTracingShaderGroupCreateInfoKHR, 3> groups{};
-    for (auto& g : groups)
+    // ---- groups: raygen (general), miss x N (general), hit (triangles)
+    std::vector<VkRayTracingShaderGroupCreateInfoKHR> groups(modules.size());
+    for (uint32_t i = 0; i < groups.size(); i++)
     {
+        auto& g = groups[i];
         g.sType              = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
         g.generalShader      = VK_SHADER_UNUSED_KHR;
         g.closestHitShader   = VK_SHADER_UNUSED_KHR;
         g.anyHitShader       = VK_SHADER_UNUSED_KHR;
         g.intersectionShader = VK_SHADER_UNUSED_KHR;
+        if (i == hitIndex)
+        {
+            g.type             = VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
+            g.closestHitShader = i;
+        }
+        else
+        {
+            g.type          = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
+            g.generalShader = i;
+        }
     }
-    groups[0].type          = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
-    groups[0].generalShader = 0;
-    groups[1].type          = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
-    groups[1].generalShader = 1;
-    groups[2].type             = VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
-    groups[2].closestHitShader = 2;
 
     VkRayTracingPipelineCreateInfoKHR info{};
     info.sType                        = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
@@ -97,9 +110,12 @@ void VulkanRayTracingPipeline::create(const VulkanDevice& device, VkDescriptorSe
     if (device.rt().getGroupHandles(dev, pipeline_, 0, groupCount, handles.size(), handles.data()) != VK_SUCCESS)
         throw std::runtime_error("VulkanRayTracingPipeline: failed to get group handles");
 
-    // Each region holds one record; raygen's size must equal its stride.
+    // Every record is padded to regionSize, so record g sits at
+    // regionSize * g: raygen at 0, miss i at 1 + i, hit at 1 + N. Raygen's
+    // size must equal its stride; the miss region is N records at stride
+    // regionSize (a multiple of shaderGroupHandleAlignment, so legal).
     const uint32_t regionSize = alignUp(handleStride, baseAlign);
-    const VkDeviceSize sbtSize = static_cast<VkDeviceSize>(regionSize) * 3 + baseAlign;  // + slack to align the base
+    const VkDeviceSize sbtSize = static_cast<VkDeviceSize>(regionSize) * groupCount + baseAlign;  // + slack to align the base
 
     sbtBuffer_.create(device.getPhysical(), dev, sbtSize,
                       VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
@@ -115,9 +131,10 @@ void VulkanRayTracingPipeline::create(const VulkanDevice& device, VkDescriptorSe
                     handles.data() + static_cast<size_t>(handleSize) * g, handleSize);
     sbtBuffer_.upload(dev, sbt.data(), sbtSize);
 
-    raygenRegion_ = { baseAddr,                  regionSize,   regionSize };
-    missRegion_   = { baseAddr + regionSize,     handleStride, regionSize };
-    hitRegion_    = { baseAddr + regionSize * 2, handleStride, regionSize };
+    raygenRegion_ = { baseAddr,                                       regionSize,   regionSize };
+    missRegion_   = { baseAddr + regionSize,                          regionSize,
+                      static_cast<VkDeviceSize>(regionSize) * missCount };
+    hitRegion_    = { baseAddr + static_cast<VkDeviceAddress>(regionSize) * hitIndex, handleStride, regionSize };
     callableRegion_ = {};
 }
 

@@ -349,7 +349,8 @@ void VulkanContext::resizeSceneTarget(uint32_t width, uint32_t height)
         rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
                         sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
         for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
-            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view());
+            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view(),
+                                 rtGeometryTable_.get(), 3 * sizeof(RtGeometryEntry));
     }
 }
 
@@ -893,13 +894,26 @@ void VulkanContext::initSceneData()
 
         rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
                         sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
+        // Phase 25 - per-LOD vertex/index addresses for closest-hit
+        // attribute fetch (indexed by the LOD in instanceCustomIndex).
+        std::array<RtGeometryEntry, 3> geometry{};
+        for (int i = 0; i < 3; i++)
+            geometry[i] = { lods_[i].vertexBuffer.deviceAddress(device_.get()),
+                            lods_[i].indexBuffer.deviceAddress(device_.get()) };
+        rtGeometryTable_.create(device_.getPhysical(), device_.get(), sizeof(geometry),
+                                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        rtGeometryTable_.upload(device_.get(), geometry.data(), sizeof(geometry));
+
         rtDescriptor_.create(device_.get());
         for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
-            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view());
+            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view(),
+                                 rtGeometryTable_.get(), sizeof(geometry));
         rtDebugPipeline_.create(device_, rtDescriptor_.layout(),
                                 "shaders/compiled/rtDebug.rgen.spv",
-                                "shaders/compiled/rtDebug.rmiss.spv",
-                                "shaders/compiled/rtDebug.rchit.spv");
+                                { "shaders/compiled/rtDebug.rmiss.spv" },
+                                "shaders/compiled/rtDebug.rchit.spv",
+                                sizeof(RtCameraPush));
         rtReady_ = true;
         std::cout << "[RT] BLAS built: " << blas_[0].triangleCount() << " / "
                   << blas_[1].triangleCount() << " / " << blas_[2].triangleCount()
@@ -1179,7 +1193,7 @@ std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances(
     for (uint32_t i = 0; i < OBJECT_COUNT; i++)
     {
         glm::mat4 m = glm::translate(glm::mat4(1.0f), instanceCurrentPositions_[i]) * spin;
-        out.push_back(makeRtInstance(m, i, blas_[0].address()));
+        out.push_back(makeRtInstance(m, i | (0u << 16), blas_[0].address()));
     }
 
     // Projectile: identity model matrix + its position (see
@@ -1187,7 +1201,7 @@ std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances(
     if (projectile_.isActive())
     {
         glm::mat4 m = glm::translate(glm::mat4(1.0f), projectile_.position());
-        out.push_back(makeRtInstance(m, OBJECT_COUNT, blas_[2].address()));
+        out.push_back(makeRtInstance(m, OBJECT_COUNT | (2u << 16), blas_[2].address()));
     }
 
     return out;
@@ -1495,6 +1509,7 @@ void VulkanContext::cleanup()
     rtDebugPipeline_.destroy(device_);
     rtDescriptor_.destroy(device_.get());
     rtImage_.destroy(device_.get());
+    rtGeometryTable_.destroy(device_.get());
     tlas_.destroy(device_);
     for (int i = 0; i < 3; i++)
         blas_[i].destroy(device_);
