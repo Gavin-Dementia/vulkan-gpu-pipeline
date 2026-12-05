@@ -110,7 +110,7 @@ vulkan-gpu-pipeline/
 │       │                      RayTracingFunctions
 │       ├── renderpass/        VulkanRenderPass, VulkanFramebuffer, VulkanDepthBuffer,
 │       │                      VulkanShadowMap, VulkanSceneColorTarget
-│       ├── resource/          ShaderLoader, ObjLoader
+│       ├── resource/          ShaderLoader, ObjLoader, GroundPlane
 │       ├── swapchain/         VulkanSwapchain
 │       └── texture/           VulkanTexture, Material, VulkanCubemap, VulkanBRDFLut
 ├── shaders/                   GLSL source (triangle.vert/frag, culling.comp,
@@ -118,7 +118,8 @@ vulkan-gpu-pipeline/
 │                              envCapture.frag, skybox.frag, irradianceConvolve.frag,
 │                              prefilterEnv.frag, brdfLUT.frag, sortInstances.comp, 
 │                              triangle_refractive.frag, rtDebug.rgen/rmiss/rchit,
-│                              rtShadow.rgen/rmiss/rchit, rtShadowOcclusion.rmiss)
+│                              rtShadow.rgen/rmiss/rchit, rtShadowOcclusion.rmiss,
+│                              rtGI.rgen; shared PBR code in common/pbr.glsl)
 ├── src/                       Implementation (.cpp), mirrors include/
 ├── tools/verify/              run-app.ps1 (scripted run + screenshots + validation
 │                              check), diff-shots.py (pixel diff) - see its README

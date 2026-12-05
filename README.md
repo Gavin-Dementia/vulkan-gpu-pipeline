@@ -54,6 +54,7 @@ designed around a **FrameGraph DAG** for explicit pass dependency and execution 
 | Projectile Transparent Draw-Order Interleaving | ✅ |
 | Hardware Ray Tracing Infrastructure (BLAS/TLAS, RT pipeline + SBT, "RT Debug" view) | ✅ RTX-class GPU required, view off by default — see below |
 | Ray-Traced Shadows (primary + shadow ray, shadow-map fallback at LOD silhouettes) | ✅ RTX-class GPU required, off by default — see below |
+| One-Bounce Ray-Traced Diffuse GI (irradiance-cubemap fallback) + optional ground plane | ✅ RTX-class GPU required, off by default, **very noisy until a denoiser lands** — see below |
 
 *Transparency: `VulkanContext::gridAlpha()` selects alpha blending,
 `refractionEnabled()`/`refractionIOR()` select real screen-space
@@ -73,9 +74,14 @@ the TLAS against the raster Viewport. Phase 25 adds ray-traced hard
 shadows: the "Lighting" window's "Shadows" combo switches between the
 shadow map (default) and one RT shadow ray per pixel, with the shadow map
 still used wherever RT and raster disagree about the visible surface.
-Without RT support (or with `RENDERER_DISABLE_RT=1`), every RT feature is
-skipped, the Shadows option is greyed out, and rendering is unchanged.
-See `docs/TECHNICAL_NOTES.md` §48 and §49.*
+Phase 26 adds one-bounce diffuse global illumination: the "Indirect
+diffuse" combo replaces the irradiance cubemap with 1-16 ray-traced
+bounce rays per pixel, and a "Ground plane" checkbox adds a red-clay floor
+whose color bleeds onto the monkeys. There is no denoising yet, so the GI
+image is severely noisy and shimmers every frame (Phase 27 is the
+denoiser). Without RT support (or with `RENDERER_DISABLE_RT=1`), every RT
+feature is skipped, the Shadows and Indirect diffuse options are greyed
+out, and rendering is unchanged. See `docs/TECHNICAL_NOTES.md` §48-§50.*
 
 *Textures are off by default: an "Enable Textures" checkbox (also in "GPU
 Culling Stats") switches material texture sampling on, reproducing the
@@ -100,10 +106,10 @@ Application               input polling, deltaTime, world-sim tick
             ├── GPUCullingPass  [Compute] coarse per-cluster frustum test,
             │                   then fine per-object frustum test + LOD
             │                   selection (screen-space projected size)
-            ├── RayTracingPass  [RayTracing, Phase 24/25] per-frame TLAS
-            │                   rebuild + RT Debug view or RT shadow
-            │                   rays (only when RT is available and one
-            │                   of them is enabled)
+            ├── RayTracingPass  [RayTracing, Phase 24-26] per-frame TLAS
+            │                   rebuild + one-bounce GI rays + RT Debug
+            │                   view or RT shadow rays (only when RT is
+            │                   available and one of them is enabled)
             ├── ShadowPass      [Shadow, own render pass] depth-only draw
             │                   of all instances from the light's view
             ├── GeometryPass    [Graphics] skybox (procedural-sky cubemap)
@@ -268,7 +274,7 @@ The Vulkan SDK must be installed on the system. All other dependencies are bundl
 | Left click | Fire the projectile at the grid |
 | `R` | Reset the grid to its original formation |
 | `T` | Pause / resume the grid's spin |
-| Hold `Shift` | Reveal the cursor to interact with the ImGui windows (stats overlay, lighting/shadow-bias sliders, Shadows: Shadow map / Ray traced, shadow map + RT debug previews) |
+| Hold `Shift` | Reveal the cursor to interact with the ImGui windows (stats overlay, lighting/shadow-bias sliders, Shadows: Shadow map / Ray traced, Indirect diffuse: IBL / Ray traced, ground plane, shadow map + RT debug previews) |
 | `Esc` | Quit |
 
 ---
@@ -290,6 +296,7 @@ Image count: 3
 [ObjLoader] 215 unique vertices, 867 indices (from assets/suzanne_lod1_uv.obj), recentered by (...), bounding radius ...
 [ObjLoader] 80 unique vertices, 228 indices (from assets/suzanne_lod2_uv.obj), recentered by (...), bounding radius ...
 [RT] shadows unavailable: push constant limit  (only on a GPU with maxPushConstantsSize < 144)
+[RT] GI unavailable: push constant limit       (only on a GPU with maxPushConstantsSize < 192)
 [RT] BLAS built: 968 / 289 / 76 triangles      (only when ray tracing is on)
 ...
 Vulkan Context initialized
@@ -300,5 +307,5 @@ Application mainLoop
 
 A window opens rendering the Suzanne model with GPU-driven frustum culling, dynamic LOD
 switching, Cook-Torrance PBR lighting with shadow mapping (optionally ray-traced
-shadows on an RT GPU), and a mouse-fired projectile that scatters the grid on impact.
+shadows and one-bounce GI on an RT GPU), and a mouse-fired projectile that scatters the grid on impact.
 
