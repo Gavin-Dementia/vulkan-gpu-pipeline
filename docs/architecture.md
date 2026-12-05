@@ -26,7 +26,8 @@ Application                     — input polling, deltaTime, world-sim tick
     │                            2 descriptor sets (grid, projectile)
     ├── initSceneData()         3× OBJ load (LOD0/1/2), vertex/index
     │                            buffer per LOD, 7×7×7 instance grid,
-    │                            1-entry projectile instance buffer
+    │                            1-entry projectile instance buffer,
+    │                            GroundPlane (Phase 26, optional floor)
     └── initCullingResources()  shared object buffer (343 bounding
                                  spheres, re-uploaded every frame — see
                                  "Grid collision + scatter" below), 3×
@@ -44,12 +45,14 @@ Application                     — input polling, deltaTime, world-sim tick
                 ├── RayTracingPass   [RayTracing stage, Phase 24, outside
                 │                     any render pass; skipped unless RT is
                 │                     available AND ("RT Debug" is on OR
-                │                     Shadows = Ray traced)] — per-frame
+                │                     Shadows = Ray traced OR Indirect
+                │                     diffuse = Ray traced)] — per-frame
                 │                     TLAS rebuild + one camera ray per
                 │                     pixel into the RT output image; in
                 │                     RT-shadows mode (Phase 25) also one
-                │                     shadow ray per hit (see "Ray tracing"
-                │                     below)
+                │                     shadow ray per hit; in RT-GI mode
+                │                     (Phase 26) a second trace writes the
+                │                     GI image (see "Ray tracing" below)
                 ├── ShadowPass       [Shadow stage, own render pass +
                 │                     fixed-resolution framebuffer] —
                 │                     depth-only draw of all instances
@@ -354,8 +357,8 @@ approximation, completing the ambient term):**
 - `IBLDescriptor` (`include/vulkan/descriptor/IBLDescriptor.h`, new, 3
   bindings: irradiance cubemap / prefiltered cubemap / BRDF LUT)
   replaces the single-binding `irradianceDescriptor_` as `pipeline_`'s
-  set 1 entirely. (Phase 25 added binding 3, the RT output image - see
-  "Ray tracing".)
+  set 1 entirely. (Phase 25 added binding 3, the RT output image, and
+  Phase 26 binding 4, the RT GI image - see "Ray tracing".)
 - `VulkanCubemap` fixed a real, previously-silent sampler bug in the
   process of gaining mip support: `minLod`/`maxLod` were never set
   (zero-initialized to 0), which clamps every sampled LOD to mip 0
@@ -968,13 +971,15 @@ Phase 23 entry has the milestone-by-milestone summary.
 
 ---
 
-### Ray tracing (Phase 24: infrastructure + RT Debug view; Phase 25: RT shadows)
+### Ray tracing (Phase 24: infrastructure + RT Debug view; Phase 25: RT shadows; Phase 26: one-bounce GI)
 
 First step of the ray-traced GI direction (`roadmap.md`, "Next
 direction"; design in
 `docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`). Phase 24
 builds the plumbing and a debug view; Phase 25 adds ray-traced hard
-shadows as a runtime alternative to the shadow map.
+shadows as a runtime alternative to the shadow map; Phase 26 adds
+one-bounce ray-traced diffuse GI as a runtime alternative to the
+irradiance cubemap, plus an optional ground plane.
 
 - **Device selection** (`VulkanDevice`): physical devices are scored
   (discrete +1000, full RT support +500) instead of taking the first
@@ -993,24 +998,32 @@ shadows as a runtime alternative to the shadow map.
   `VulkanBlas` per LOD mesh, built once in `initSceneData()`. `VulkanTlas`
   holds a TLAS + persistently mapped instance buffer + scratch buffer
   **per frame-in-flight slot** (`kSlots = 2`), sized for
-  `OBJECT_COUNT + 1`, fully rebuilt every frame (`PREFER_FAST_BUILD`).
+  `OBJECT_COUNT + 2` (projectile + ground plane), fully rebuilt every
+  frame (`PREFER_FAST_BUILD`).
   `VulkanContext::buildRtInstances()` produces the instance list from the
   same CPU state that feeds `objectBuffer_`: every grid instance uses
   **LOD0's** BLAS with `translate(instanceCurrentPositions_[i]) *
-  rotateY(spinAngle_)`; the projectile (while active) uses LOD2's BLAS.
-  `instanceCustomIndex` bits 0–15 = object index (grid 0..342,
-  projectile `OBJECT_COUNT` = 343), bits 16–17 = BLAS LOD (Phase 25).
+  rotateY(spinAngle_)`; the projectile (while active) uses LOD2's BLAS;
+  the ground plane (while enabled, Phase 26) uses its own BLAS with
+  `translate(0, kGroundY, 0)`. `instanceCustomIndex` bits 0–15 = object
+  index (grid 0..342, projectile `OBJECT_COUNT` = 343, ground plane 344),
+  bits 16–17 = geometry-table entry (Phase 25), which Phase 26 also uses
+  as the material slot (0 grid, 2 projectile, 3 ground plane).
 - **Pipeline** (`VulkanRayTracingPipeline`): one raygen, N miss shaders,
   one closest-hit group, with an SBT (each record padded to
   `shaderGroupBaseAlignment`; the miss region is N records at that
   stride). Set 0 is `RayTracingDescriptor` (binding 0 TLAS, binding 1
-  storage image, binding 2 geometry table), one set per frame slot. The
-  push range is RAYGEN-only and sized per pipeline: `RtCameraPush
-  {invView, invProj}` (128 B, RT Debug) or `RtShadowPush {invView,
-  invProj, lightDir}` (144 B, RT shadows).
-- **Geometry table** (`rtGeometryTable_`, Phase 25): 3 ×
-  `RtGeometryEntry {vertexAddr, indexAddr}`, one per LOD, HOST_VISIBLE |
-  HOST_COHERENT, written once. Closest-hit picks the entry by the LOD in
+  RT storage image, binding 2 geometry table, Phase 26: binding 3 GI
+  storage image, 4 environment cubemap, 5 irradiance cubemap), one set
+  per frame slot, written by `VulkanContext::writeRtDescriptors()` from
+  an `RtDescriptorResources` struct. The push range is RAYGEN-only and
+  sized per pipeline: `RtCameraPush {invView, invProj}` (128 B, RT
+  Debug), `RtShadowPush {invView, invProj, lightDir}` (144 B, RT
+  shadows) or `RtGiPush` (192 B, RT GI: + sun radiance, ground albedo,
+  frame index, rays per pixel).
+- **Geometry table** (`rtGeometryTable_`, Phase 25): `kRtGeometryEntries`
+  (4) × `RtGeometryEntry {vertexAddr, indexAddr}` — one per LOD, plus the
+  ground plane (Phase 26) — HOST_VISIBLE | HOST_COHERENT, written once. Closest-hit picks the entry by the LOD in
   `instanceCustomIndex` and reads triangle vertices through
   `GL_EXT_buffer_reference` (addresses as `uvec2`, so no `shaderInt64`).
 - **Output** (`VulkanRtImage`): RGBA16F, always sized to
@@ -1020,14 +1033,20 @@ shadows as a runtime alternative to the shadow map.
   (`rtShadowImage` in `pbr.glsl`), which every lit fragment shader binds.
   `resizeSceneTarget()` recreates it and rewrites that binding. Created
   cleared and in `SHADER_READ_ONLY_OPTIMAL`, so it's valid to sample even
-  on frames where the RT pass doesn't run.
+  on frames where the RT pass doesn't run. Phase 26's `rtGiImage_`
+  follows the same rules as IBL set binding 4 (`rtGiImage` in
+  `pbr.glsl`); `IBLDescriptor::updateRtImages()` rewrites both bindings
+  on resize.
 - **Frame**: `FrameRenderer::recordRayTracingPass()` runs between
   Compute and Shadow: TLAS build → AS barrier → image to `GENERAL` →
   `RayTracingPass` (bind, push, `vkCmdTraceRaysKHR`) → image back to
   `SHADER_READ_ONLY_OPTIMAL`. It records nothing unless `rtReady() &&
-  (rtDebugEnabled() || rtShadowsActive())` (both default off), so by
-  default rendering is unchanged. With RT shadows active the shadow
-  pipeline is bound (it takes precedence over RT Debug).
+  (rtDebugEnabled() || rtShadowsActive() || rtGiActive())` (all default
+  off), so by default rendering is unchanged. With RT shadows active the
+  shadow pipeline writes the RT image (it takes precedence over RT
+  Debug). With RT GI active, the GI pipeline additionally traces into the
+  GI image (disjoint images, no barrier between the two traces), and the
+  GI image joins the RT image's layout transitions.
 - **RT shadows** (Phase 25, `shaders/rtShadow*.r*`): raygen traces a
   primary ray (closest-hit returns hit distance, world-space smooth
   normal and a shadow-terminator-corrected origin; miss 0 returns
@@ -1040,18 +1059,39 @@ shadows as a runtime alternative to the shadow map.
   `0.02·d + 0.05`); otherwise — LOD1/LOD2 silhouettes the LOD0 TLAS
   doesn't match, sky pixels — it falls back to `calcShadow()`. Created
   only when `maxPushConstantsSize >= 144` (`rtShadowsAvailable()`).
+- **RT GI** (Phase 26, `shaders/rtGI.rgen` + the RT-shadow closest-hit
+  and miss shaders): primary ray as above, then N cosine-weighted bounce
+  rays (`rtGiRaysPerPixel()`, 1–16, default 4). Miss → environment
+  cubemap; hit → `albedo_slot · (sun · NdotL · shadow-ray visibility / π
+  + irradianceMap(n))`. Image: rgb = mean (same convention as
+  `irradianceMap`), a = primary hit distance. `SceneData.lightDirection.w
+  = 1` tells `pbr.glsl`'s `sceneIrradiance()` to use it where
+  `rtDistanceAgrees()` (the shared test `sceneShadow()` also uses), and
+  the irradiance cubemap elsewhere. Created only when
+  `maxPushConstantsSize >= 192` (`rtGiAvailable()`). No denoising yet.
+- **Ground plane** (Phase 26, `GroundPlane`): static quad at y = −11,
+  own vertex/index/instance buffers, UBO + descriptor (projectile
+  pattern) and BLAS. Drawn in GeometryPass with the opaque `pipeline_`
+  right after the skybox when `groundPlaneEnabled()` (default off); not
+  culled, not drawn into the shadow map.
 - **UI**: "Lighting" window "Shadows" combo (Shadow map / Ray traced;
   greyed out with a reason when RT shadows are unavailable). While RT
   shadows are active it also shows "Show shadow-map fallback (magenta)"
   (`shadowParams.w = 2`, `pbr.glsl applyRtShadowDebug()`) and a note
-  under "Shadow Bias". "RT Debug"
+  under "Shadow Bias". Phase 26 adds an "Indirect diffuse" combo (IBL
+  irradiance / Ray traced (1 bounce)), with "GI rays/pixel" and "Show GI
+  fallback (cyan)" (`lightDirection.w = 2`) while active, and a "Ground
+  plane" checkbox with a "Ground albedo" picker. "RT Debug"
   window (docked with the other debug tabs) — toggle, TLAS instance
   count, and the RT image at the Viewport's aspect ratio. Debug shaders
   (`shaders/rtDebug.*`) color each instance by a hash of the object index
   (`gl_InstanceCustomIndexEXT & 0xFFFF`), projectile white; with RT
-  shadows on it shows the shadow buffer instead (captioned).
+  shadows on it shows the shadow buffer instead (captioned); with RT GI
+  on it also shows the GI buffer (raw HDR rgb) underneath; the ground
+  plane is flat grey.
 
-See `TECHNICAL_NOTES.md` §48 (infrastructure) and §49 (RT shadows) for
+See `TECHNICAL_NOTES.md` §48 (infrastructure), §49 (RT shadows) and §50
+(RT GI + ground plane) for
 the reasoning behind these choices.
 
 ## Current Dependency Graph
@@ -1093,10 +1133,13 @@ Application
     │      single LOD's {VisibleInstanceBuffer, IndirectDrawBuffer} - see
     │      "Light-frustum culling for the shadow pass" module notes)
     ├── blas_[3] / tlas_ / rtDescriptor_ / rtDebugPipeline_ / rtShadowPipeline_ /
-    │     rtGeometryTable_ (Phase 24/25 - only created when
+    │     rtGiPipeline_ / rtGeometryTable_ (Phase 24/25/26 - only created when
     │     VulkanDevice::rayTracingSupported(); see "Ray tracing" module notes)
-    ├── rtImage_ (RT output image - created unconditionally since Phase 25,
-    │     because it is also iblDescriptor_'s set 1 binding 3)
+    ├── rtImage_ / rtGiImage_ (RT output + RT GI images - created
+    │     unconditionally since Phase 25/26, because they are also
+    │     iblDescriptor_'s set 1 bindings 3/4)
+    ├── groundPlane_ (Phase 26 - optional floor: own mesh/instance buffer,
+    │     UBO+descriptor, BLAS with RT; see "Ray tracing" module notes)
     ├── computePipelineCoarse_ / clusterBuffer_ / clusterVisibleCameraBuffer_ /
     │     clusterVisibleLightBuffer_ (hierarchical culling's coarse pass -
     │     64 clusters, re-uploaded every frame like ObjectBuffer - see
@@ -1116,7 +1159,7 @@ Application
     │     baked-once specular-prefiltered mip-chain cubemap + BRDF LUT,
     │     bundled with irradianceCubemap_ into iblDescriptor_ bound as
     │     pipeline_'s set 1 - IBL is now complete; Phase 25 added binding 3,
-    │     rtImage_, for RT shadows)
+    │     rtImage_, for RT shadows; Phase 26 binding 4, rtGiImage_, for RT GI)
     ├── sceneDataBuffer_ (shared UBO: light direction/color/intensity, camera pos,
     │     lightViewProj, shadow bias — bound at binding 2 on both descriptor_ and
     │     projectileDescriptor_, now also read by the vertex stage)

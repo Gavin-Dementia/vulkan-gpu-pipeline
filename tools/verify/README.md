@@ -43,6 +43,9 @@ cursor mode so ImGui receives the mouse. Coordinates for the default
 | "Lighting" tab | 1098,41 |
 | "RT Debug" tab | 1250,41 |
 | Lighting → Shadows combo / "Ray traced" item | 1050,159 / 1050,201 |
+| Lighting → Indirect diffuse combo / "Ray traced (1 bounce)" item (Shadows = Shadow map) | 1050,182 / 1050,224 |
+| Lighting → "Ground plane" checkbox (RT GI off) / (RT GI on) / (`-DisableRt`) | 947,205 / 947,251 / 947,239 |
+| Lighting → "Show GI fallback (cyan)" checkbox / "GI rays/pixel" slider left end (RT GI on) | 947,228 / 941,205 |
 | RT Debug → "Enable RT Debug View" checkbox | 947,67 |
 | GPU Culling Stats → LOD1 / LOD2 threshold slider, right end (forces LOD2 everywhere) | 1165,214 / 1165,237 |
 

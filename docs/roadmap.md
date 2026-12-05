@@ -1174,8 +1174,60 @@ full design.
 
 ---
 
+## Phase 26 — One-Bounce Ray-Traced Diffuse GI
+
+**Status: Complete**
+
+A runtime "Indirect diffuse: IBL irradiance / Ray traced (1 bounce)"
+combo in the "Lighting" window (default IBL irradiance), plus an
+optional ground plane so the bounce light is visible. See
+`docs/TECHNICAL_NOTES.md` §50 for the full design.
+
+- Third RT pipeline (`shaders/rtGI.rgen`, reusing `rtShadow.rchit` and
+  both of its miss shaders): a primary ray per pixel, then 1–16
+  cosine-weighted bounce rays (default 4). A miss samples
+  `environmentCubemap_`; a hit returns the bounce point's diffuse light
+  (sun × shadow ray + sky irradiance) × its albedo. Output: a new
+  RGBA16F `rtGiImage_` (rgb = indirect irradiance in `irradianceMap`'s
+  convention, a = primary hit distance).
+- `pbr.glsl`'s `sceneIrradiance()` replaces the `irradianceMap` lookup
+  in both lit fragment shaders where the RT hit distance agrees with the
+  fragment (same `rtDistanceAgrees()` test as `sceneShadow()`), falling
+  back to the cubemap elsewhere. "Show GI fallback (cyan)" debug view.
+  Specular IBL unchanged. Flag in the free `SceneData.lightDirection.w`.
+- `GroundPlane` (new): 80×80 red-clay quad at y = −11, toggle "Ground
+  plane" (default off) + albedo picker. Raster: opaque, never culled,
+  receives shadow-map shadows but isn't drawn into the shadow map. RT:
+  own BLAS, geometry-table entry 3 (= material slot), TLAS instance 344.
+- Infrastructure: the primary payload carries a material slot; RT set
+  grows to 6 bindings (GI image, environment + irradiance cubemaps)
+  with an `RtDescriptorResources` struct and one
+  `writeRtDescriptors()`; IBL set binding 4 = GI image (always
+  allocated); `RtGiPush` is 192 bytes, same push-limit check as Phase 25.
+- Verified: default settings and "Shadows: Ray traced" alone are both
+  pixel-identical to the pre-Phase-26 build; red-clay bleeding onto the
+  monkeys' undersides with plane + GI on; fallback cyan only at
+  silhouettes (wider, still edge-only, with LOD2 forced); resize, all
+  RT modes at once, projectile in flight, light below the plane and
+  `RENDERER_DISABLE_RT=1` all run with 0 validation errors. RT pass:
+  0.218 ms at 1 ray/pixel, 0.482 ms at 4.
+- Limitations: severely noisy (see "Open" below; no denoising until
+  Phase 27); bounce albedo ignores
+  textures; the plane occludes in RT but not in the shadow map; blasted
+  instances can pass through the plane.
+
+---
+
 ## Open / not yet started
 
+- **RT GI noise is now severe** (reported 2026-12-05, right after Phase
+  26 shipped). With "Indirect diffuse: Ray traced", every lit surface is
+  covered in heavy per-pixel grain that re-randomizes every frame, so
+  the whole frame shimmers. 1 ray/pixel is far worse; even 16 only
+  thins it. This is the expected cost of 1–16 independent samples per
+  frame with no accumulation or filtering, not a bug in the estimator.
+  It makes Phase 27 (temporal accumulation + à-trous filter) the next
+  priority. Write-up: `docs/TECHNICAL_NOTES.md` §50, "Noise".
 - **Shadow-map "fish-scale" artifact up close** (reported 2026-12-04,
   not fixed yet). With the camera against an instance, shadow-map shadow
   edges show rows of rounded steps. The diagnosis: coarse texels (2048²
@@ -1191,7 +1243,7 @@ Phase 23's own entry for the full history.
 
 ### Next direction — ray-traced global illumination
 
-**Status: In progress — Phases 24-25 complete, Phases 26-27 planned** (design:
+**Status: In progress — Phases 24-26 complete, Phase 27 planned** (design:
 `docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`)
 
 The only indirect light today is Phase 15's IBL. It is sky light only,
@@ -1210,11 +1262,13 @@ behind a toggle for A/B comparison.
 - **Phase 25 — RT shadows** (Complete — see its own entry above):
   primary rays + shadow ray toward the directional light, A/B against
   the existing shadow map.
-- **Phase 26 — One-bounce diffuse GI** (Planned): replaces the
-  irradiance-cubemap diffuse ambient term; adds a ground plane (optionally
-  colored walls) so bounce light is actually visible.
-- **Phase 27 — Denoising** (Planned): temporal accumulation + à-trous
-  spatial filter for the 1-sample-per-pixel GI.
+- **Phase 26 — One-bounce diffuse GI** (Complete — see its own entry
+  above): replaces the irradiance-cubemap diffuse ambient term; adds a
+  toggleable ground plane so bounce light is actually visible (colored
+  walls were left out).
+- **Phase 27 — Denoising** (Planned, next — Phase 26's GI noise is
+  already severe, see "Open" above): temporal accumulation + à-trous
+  spatial filter for the 1–16-sample-per-pixel GI.
 - **Later extensions** (not designed yet): multi-bounce GI, RT reflections
   replacing the prefiltered-cubemap specular term, a path-traced reference
   mode, per-material hit groups.
