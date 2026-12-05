@@ -3868,6 +3868,64 @@ undersides and the lower rows pick up a red-clay tint, and fallback
 cyan stays a thin silhouette rim at the default LODs, widening (but not
 spilling into silhouettes) with LOD2 forced.
 
+### 51. Structure analysis: `VulkanContext` is half resource owner, half settings bag (2026-12-05)
+
+Not a bug - nothing renders wrong. It is a structural finding from a
+code graph (graphify, AST extraction of `include/` + `src/`, plus the
+shaders) built after Phase 26, recorded here because it decides how the
+next refactor is cut.
+
+**What the graph showed.** `VulkanContext` is the most connected node
+(224 edges: 160 member functions, 38 member-field types across ~35
+classes) and has the highest betweenness of anything in the code (0.338);
+its own cluster's cohesion is 0.031. Almost all callers are
+`FrameRenderer`. The second most connected node, `FrameRenderer::init()`
+(114 edges), is a measurement artifact more than a design fact: it spans
+`FrameRenderer.cpp:22-1176` because every pass is registered there as a
+`[this]` lambda and the whole ImGui panel (~410 lines, `:766-1176`) is
+one of them, so every per-frame call inside a lambda is attributed to
+`init()`. 102 of its 104 inferred call edges go to `VulkanContext`
+getters/setters (spot-checked 18 against the source; all correct).
+
+**Two kinds of members.** Reading the header against those edges splits
+`VulkanContext` cleanly:
+- *Resource ownership* (creates/destroys Vulkan objects): core
+  (instance..depth buffer, rebuilt by `resizeSwapchain()`), scene targets
+  plus the 4 viewport-baked pipelines (rebuilt by `resizeSceneTarget()`),
+  IBL (`initEnvironment()`), GPU culling (`initCullingResources()`),
+  shadow map, ray tracing (only when `rtReady()`).
+- *Per-frame state* (plain values, no GPU objects): ~25 UI-tunable render
+  settings (light, shadow bias, LOD thresholds, alpha/sort/textures,
+  refraction, mixed materials, ground plane, RT toggles); scene
+  simulation (instance positions/velocities, spin, camera, projectile,
+  collision/restitution, deltaTime clamp); frame stats (visible counts,
+  cluster counts, GPU timing) that only `FrameRenderer` writes *and* reads.
+
+**Consequence for the split.** The existing `init*()` stages already are
+the natural resource sub-objects. The hard part is two cross-cutting
+couplings: `buildRtInstances()` reads simulation state, and the RT images
+/ RT descriptors depend on the scene-target size and the IBL cubemaps;
+`resizeSceneTarget()` touches scene targets, 4 pipelines, both RT images
+and the IBL descriptor at once. Order chosen: frame stats and render
+settings first (no lifecycle change, verifiable by pixel A/B), scene
+simulation next, resource sub-objects after, ray tracing last.
+
+**One latent invariant bypass found on the way.** `setLod1ScreenSize()`/
+`setLod2ScreenSize()` keep `lod1 >= lod2`, which `culling.comp`'s
+if/else-if chain relies on. `initSceneData()` instead assigns
+`lod2ScreenSize_ = lod1ScreenSize_ * lod2DetailRatio()` directly
+(`VulkanContext.cpp:1025`), bypassing that check. It cannot trigger with
+the shipped meshes (LOD2 has 76 faces vs. LOD1's 289, ratio < 1), but a
+LOD2 mesh with more triangles than LOD1 would silently cross the
+thresholds. Routing it through the setter (part of the settings split)
+closes it.
+
+**Caveat about the tool.** The AST graph resolves only the first link of
+a chained call: `context->camera().getViewMatrix()` produces an edge to
+`camera()` but none to `Camera::getViewMatrix()`. "Who calls X" questions
+against the graph miss accessor-chained callers; confirm with a text
+search.
+
 ---
 
 ## Bugs encountered (and what they taught)
@@ -4031,6 +4089,12 @@ spilling into silhouettes) with LOD2 forced.
   transparent/refractive instances are traced as opaque, so they cast
   fully opaque RT shadows; shadows are hard (one ray, no soft penumbra);
   the TLAS is fully rebuilt every frame rather than refit.
+- **`VulkanContext` mixes resource ownership with per-frame state**
+  (§51). A split is planned, settings and frame stats first. Latent
+  issue found by that analysis: `initSceneData()` sets the LOD2
+  screen-size threshold by direct assignment, bypassing the `lod1 >= lod2`
+  invariant the setters enforce. Harmless with the shipped meshes; fixed
+  when the settings move behind `RenderSettings`.
 
 ---
 
