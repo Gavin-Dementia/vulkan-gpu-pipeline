@@ -355,15 +355,37 @@ void VulkanContext::resizeSceneTarget(uint32_t width, uint32_t height)
     // rewritten (the TLAS bindings are unchanged). The caller
     // (FrameRenderer) must also re-register its ImGui texture for the
     // "RT Debug" window.
+    // Phase 26 - rtGiImage_ follows the same rules (IBL set binding 4,
+    // RT set binding 3).
     rtImage_.destroy(device_.get());
     rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
                     sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
-    iblDescriptor_.updateRtImage(device_.get(), rtImage_.view(), rtImage_.sampler());
+    rtGiImage_.destroy(device_.get());
+    rtGiImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                      sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
+    iblDescriptor_.updateRtImages(device_.get(), rtImage_.view(), rtImage_.sampler(),
+                                  rtGiImage_.view(), rtGiImage_.sampler());
     if (rtReady_)
+        writeRtDescriptors();
+}
+
+// Points both frame slots' RT sets at the current TLAS / images / tables.
+// Called once at RT init and again whenever the RT images are recreated.
+void VulkanContext::writeRtDescriptors()
+{
+    RtDescriptorResources res{};
+    res.rtView        = rtImage_.view();
+    res.geometryTable = rtGeometryTable_.get();
+    res.geometrySize  = kRtGeometryEntries * sizeof(RtGeometryEntry);
+    res.giView        = rtGiImage_.view();
+    res.envView       = environmentCubemap_.cubeView();
+    res.envSampler    = environmentCubemap_.sampler();
+    res.irrView       = irradianceCubemap_.cubeView();
+    res.irrSampler    = irradianceCubemap_.sampler();
+    for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
     {
-        for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
-            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view(),
-                                 rtGeometryTable_.get(), 3 * sizeof(RtGeometryEntry));
+        res.tlas = tlas_.handle(slot);
+        rtDescriptor_.update(device_.get(), slot, res);
     }
 }
 
@@ -817,12 +839,17 @@ void VulkanContext::initEnvironment()
     // Without RT it just stays cleared and sceneShadow() never reads it.
     rtImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
                     sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
+    // Phase 26 - GI image, binding 4, same reasoning: without RT GI (or RT)
+    // it stays cleared and sceneIrradiance() never reads it.
+    rtGiImage_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                      sceneColorTarget_.extent().width, sceneColorTarget_.extent().height);
     iblDescriptor_.create(
         device_.get(),
         irradianceCubemap_.cubeView(), irradianceCubemap_.sampler(),
         prefilteredCubemap_.cubeView(), prefilteredCubemap_.sampler(),
         brdfLut_.view(), brdfLut_.sampler(),
-        rtImage_.view(), rtImage_.sampler()
+        rtImage_.view(), rtImage_.sampler(),
+        rtGiImage_.view(), rtGiImage_.sampler()
     );
 
     // Persistent skybox pipeline - sampled every frame by GeometryPass's
@@ -907,29 +934,38 @@ void VulkanContext::initSceneData()
         }
     }
 
+    // Phase 26 - ground plane. Created with or without RT (raster always
+    // works); its BLAS only with RT. Same mesh usage bits as the LODs.
+    groundPlane_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
+                        rtMeshUsage, material_, sceneDataBuffer_.get(),
+                        shadowMap_.view(), shadowMap_.sampler());
+
     if (device_.rayTracingSupported())
     {
-        // +1 for the projectile, which is only present while active, so
-        // the per-frame instance count varies between 343 and 344.
-        tlas_.create(device_, OBJECT_COUNT + 1);
+        // +1 for the projectile, +1 for the ground plane (Phase 26); both
+        // are only present while active/enabled, so the per-frame
+        // instance count varies between 343 and 345.
+        tlas_.create(device_, OBJECT_COUNT + 2);
 
         // rtImage_ already exists - created unconditionally in
         // initEnvironment() (Phase 25, IBL set binding 3).
         // Phase 25 - per-LOD vertex/index addresses for closest-hit
         // attribute fetch (indexed by the LOD in instanceCustomIndex).
-        std::array<RtGeometryEntry, 3> geometry{};
+        // Phase 26 - entry 3 = ground plane. The entry index doubles as
+        // the material slot rtGI.rgen picks the bounce albedo by.
+        std::array<RtGeometryEntry, kRtGeometryEntries> geometry{};
         for (int i = 0; i < 3; i++)
             geometry[i] = { lods_[i].vertexBuffer.deviceAddress(device_.get()),
                             lods_[i].indexBuffer.deviceAddress(device_.get()) };
+        geometry[3] = { groundPlane_.vertexBuffer().deviceAddress(device_.get()),
+                        groundPlane_.indexBuffer().deviceAddress(device_.get()) };
         rtGeometryTable_.create(device_.getPhysical(), device_.get(), sizeof(geometry),
                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         rtGeometryTable_.upload(device_.get(), geometry.data(), sizeof(geometry));
 
         rtDescriptor_.create(device_.get());
-        for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
-            rtDescriptor_.update(device_.get(), slot, tlas_.handle(slot), rtImage_.view(),
-                                 rtGeometryTable_.get(), sizeof(geometry));
+        writeRtDescriptors();
         rtDebugPipeline_.create(device_, rtDescriptor_.layout(),
                                 "shaders/compiled/rtDebug.rgen.spv",
                                 { "shaders/compiled/rtDebug.rmiss.spv" },
@@ -954,6 +990,25 @@ void VulkanContext::initSceneData()
         else
         {
             std::cout << "[RT] shadows unavailable: push constant limit" << std::endl;
+        }
+
+        // Phase 26 - one-bounce diffuse GI. Reuses the shadow pipeline's
+        // closest-hit (vertex fetch + material slot) and both its miss
+        // shaders: miss 0 = primary/bounce miss (t = -1), miss 1 = shadow
+        // (occlusion) miss.
+        if (devProps.limits.maxPushConstantsSize >= sizeof(RtGiPush))
+        {
+            rtGiPipeline_.create(device_, rtDescriptor_.layout(),
+                                 "shaders/compiled/rtGI.rgen.spv",
+                                 { "shaders/compiled/rtShadow.rmiss.spv",
+                                   "shaders/compiled/rtShadowOcclusion.rmiss.spv" },
+                                 "shaders/compiled/rtShadow.rchit.spv",
+                                 sizeof(RtGiPush));
+            rtGiPipelineReady_ = true;
+        }
+        else
+        {
+            std::cout << "[RT] GI unavailable: push constant limit" << std::endl;
         }
         rtReady_ = true;
         std::cout << "[RT] BLAS built: " << blas_[0].triangleCount() << " / "
@@ -1227,7 +1282,7 @@ VkAccelerationStructureInstanceKHR makeRtInstance(const glm::mat4& m, uint32_t c
 std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances() const
 {
     std::vector<VkAccelerationStructureInstanceKHR> out;
-    out.reserve(OBJECT_COUNT + 1);
+    out.reserve(OBJECT_COUNT + 2);
 
     const glm::mat4 spin = glm::rotate(glm::mat4(1.0f), spinAngle_, glm::vec3(0.0f, 1.0f, 0.0f));
 
@@ -1243,6 +1298,14 @@ std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances(
     {
         glm::mat4 m = glm::translate(glm::mat4(1.0f), projectile_.position());
         out.push_back(makeRtInstance(m, OBJECT_COUNT | (2u << 16), blas_[2].address()));
+    }
+
+    // Phase 26 - ground plane: same translation its raster instance buffer
+    // carries, geometry-table entry / material slot 3.
+    if (groundPlaneEnabled_)
+    {
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, GroundPlane::kGroundY, 0.0f));
+        out.push_back(makeRtInstance(m, (OBJECT_COUNT + 1) | (3u << 16), groundPlane_.blasAddress()));
     }
 
     return out;
@@ -1547,11 +1610,14 @@ void VulkanContext::cleanup()
     skyboxDescriptor_.destroy(device_.get());
     environmentCubemap_.destroy(device_.get());
 
+    rtGiPipeline_.destroy(device_);
+    rtGiPipelineReady_ = false;
     rtShadowPipeline_.destroy(device_);
     rtShadowPipelineReady_ = false;
     rtDebugPipeline_.destroy(device_);
     rtDescriptor_.destroy(device_.get());
     rtImage_.destroy(device_.get());
+    rtGiImage_.destroy(device_.get());
     rtGeometryTable_.destroy(device_.get());
     tlas_.destroy(device_);
     for (int i = 0; i < 3; i++)
@@ -1572,6 +1638,7 @@ void VulkanContext::cleanup()
     projectileDescriptor_.destroy(device_.get());
     projectileUniformBuffer_.destroy(device_.get());
     projectileInstanceBuffer_.destroy(device_.get());
+    groundPlane_.destroy(device_);
     sceneDataBuffer_.destroy(device_.get());
     descriptor_.destroy(device_.get());
     uniformBuffer_.destroy(device_.get());

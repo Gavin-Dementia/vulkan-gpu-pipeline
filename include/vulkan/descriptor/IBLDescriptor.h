@@ -15,6 +15,10 @@
 // lives in this globally-bound set because every lit fragment shader
 // already binds set 1; the RT image is created even without RT support
 // so this binding is always valid.
+//
+// Phase 26 adds binding 4: the RT GI image (rgb = one-bounce indirect
+// irradiance, a = primary hit distance), read by pbr.glsl's
+// sceneIrradiance(). Also always allocated, for the same reason.
 class IBLDescriptor
 {
 public:
@@ -23,12 +27,16 @@ public:
         VkImageView irradianceCubeView, VkSampler irradianceSampler,
         VkImageView prefilteredCubeView, VkSampler prefilteredSampler,
         VkImageView brdfLutView, VkSampler brdfLutSampler,
-        VkImageView rtImageView, VkSampler rtImageSampler
+        VkImageView rtImageView, VkSampler rtImageSampler,
+        VkImageView rtGiView, VkSampler rtGiSampler
     );
 
-    // Rewrites binding 3 after the RT image is recreated (scene-target
-    // resize). Caller guarantees the set isn't in use (vkDeviceWaitIdle).
-    void updateRtImage(VkDevice device, VkImageView rtImageView, VkSampler rtImageSampler);
+    // Rewrites bindings 3 and 4 after the RT images are recreated
+    // (scene-target resize). Caller guarantees the set isn't in use
+    // (vkDeviceWaitIdle).
+    void updateRtImages(VkDevice device,
+                        VkImageView rtImageView, VkSampler rtImageSampler,
+                        VkImageView rtGiView, VkSampler rtGiSampler);
 
     void destroy(VkDevice device);
 

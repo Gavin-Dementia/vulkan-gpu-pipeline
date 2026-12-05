@@ -4,7 +4,7 @@
 // Flat color per TLAS instance (instanceCustomIndex bits 0-15 = object
 // index, bits 16-17 = BLAS LOD, see VulkanContext::buildRtInstances());
 // the projectile (object index 343 == OBJECT_COUNT) is pure white so it's
-// easy to spot.
+// easy to spot; the ground plane (344, Phase 26) is flat mid-grey.
 
 layout(location = 0) rayPayloadInEXT vec3 payload;
 
@@ -19,5 +19,7 @@ vec3 hashColor(uint i)
 void main()
 {
     uint objectIndex = uint(gl_InstanceCustomIndexEXT) & 0xFFFFu;
-    payload = (objectIndex == 343u) ? vec3(1.0) : hashColor(objectIndex);
+    payload = (objectIndex == 343u) ? vec3(1.0)
+            : (objectIndex == 344u) ? vec3(0.5)
+            : hashColor(objectIndex);
 }

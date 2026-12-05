@@ -7,14 +7,16 @@ void IBLDescriptor::create(
     VkImageView irradianceCubeView, VkSampler irradianceSampler,
     VkImageView prefilteredCubeView, VkSampler prefilteredSampler,
     VkImageView brdfLutView, VkSampler brdfLutSampler,
-    VkImageView rtImageView, VkSampler rtImageSampler)
+    VkImageView rtImageView, VkSampler rtImageSampler,
+    VkImageView rtGiView, VkSampler rtGiSampler)
 {
     // binding 0: irradiance cubemap (diffuse)
     // binding 1: prefiltered specular cubemap
     // binding 2: BRDF LUT (sampler2D)
     // binding 3: RT output image (sampler2D, Phase 25 RT shadows)
-    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
-    for (int i = 0; i < 4; i++)
+    // binding 4: RT GI image (sampler2D, Phase 26 one-bounce diffuse GI)
+    std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
+    for (int i = 0; i < 5; i++)
     {
         bindings[i].binding         = i;
         bindings[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -32,7 +34,7 @@ void IBLDescriptor::create(
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSize.descriptorCount = 4;
+    poolSize.descriptorCount = 5;
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -92,24 +94,28 @@ void IBLDescriptor::create(
 
     vkUpdateDescriptorSets(device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 
-    updateRtImage(device, rtImageView, rtImageSampler);
+    updateRtImages(device, rtImageView, rtImageSampler, rtGiView, rtGiSampler);
 }
 
-void IBLDescriptor::updateRtImage(VkDevice device, VkImageView rtImageView, VkSampler rtImageSampler)
+void IBLDescriptor::updateRtImages(VkDevice device,
+                                   VkImageView rtImageView, VkSampler rtImageSampler,
+                                   VkImageView rtGiView, VkSampler rtGiSampler)
 {
-    VkDescriptorImageInfo rtInfo{};
-    rtInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    rtInfo.imageView   = rtImageView;
-    rtInfo.sampler     = rtImageSampler;
+    std::array<VkDescriptorImageInfo, 2> infos{};
+    infos[0] = { rtImageSampler, rtImageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    infos[1] = { rtGiSampler,    rtGiView,    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 
-    VkWriteDescriptorSet write{};
-    write.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet          = set_;
-    write.dstBinding      = 3;
-    write.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.descriptorCount = 1;
-    write.pImageInfo      = &rtInfo;
-    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    std::array<VkWriteDescriptorSet, 2> writes{};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        writes[i].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet          = set_;
+        writes[i].dstBinding      = 3 + i;
+        writes[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].descriptorCount = 1;
+        writes[i].pImageInfo      = &infos[i];
+    }
+    vkUpdateDescriptorSets(device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
 
 void IBLDescriptor::destroy(VkDevice device)

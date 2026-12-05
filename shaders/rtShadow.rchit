@@ -40,6 +40,9 @@ struct PrimaryPayload
     float t;
     vec3  n;        // world-space smooth normal, facing the incoming ray's side
     vec3  origin;   // world-space shadow-ray origin (terminator-corrected + epsilon)
+    uint  slot;     // Phase 26 - geometry-table entry = material slot
+                    // (0 grid, 2 projectile, 3 ground plane); rtGI.rgen
+                    // picks the bounce albedo by it
 };
 
 layout(location = 0) rayPayloadInEXT PrimaryPayload payload;
@@ -103,4 +106,5 @@ void main()
     payload.t      = gl_HitTEXT;
     payload.n      = nSmooth;
     payload.origin = PpWorld + nGeom * 0.005;
+    payload.slot   = lod;
 }

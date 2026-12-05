@@ -8,6 +8,7 @@ struct PrimaryPayload   // must match rtShadow.rgen / rtShadow.rchit
     float t;
     vec3  n;
     vec3  origin;
+    uint  slot;     // Phase 26 - geometry-table entry / material slot
 };
 
 layout(location = 0) rayPayloadInEXT PrimaryPayload payload;
@@ -17,4 +18,5 @@ void main()
     payload.t = -1.0;
     payload.n = vec3(0.0);
     payload.origin = vec3(0.0);
+    payload.slot = 0u;
 }

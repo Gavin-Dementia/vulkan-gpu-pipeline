@@ -37,6 +37,7 @@
 #include "vulkan/lighting/SceneData.h"
 #include "vulkan/raytracing/VulkanAccelerationStructure.h"
 #include "vulkan/raytracing/VulkanRtImage.h"
+#include "vulkan/resource/GroundPlane.h"
 #include "vulkan/raytracing/RayTracingDescriptor.h"
 #include "vulkan/raytracing/VulkanRayTracingPipeline.h"
 
@@ -398,6 +399,16 @@ public:
     bool  texturesEnabled() const { return texturesEnabled_; }
     void  setTexturesEnabled(bool e) { texturesEnabled_ = e; }
 
+    // Phase 26 - static ground plane (see GroundPlane.h). Default off, so
+    // default rendering is unchanged; while on it is drawn in raster and
+    // (with RT) added to the TLAS. groundAlbedo() feeds both the raster
+    // push constant and RtGiPush, so bounce color always matches.
+    GroundPlane& groundPlane() { return groundPlane_; }
+    bool  groundPlaneEnabled() const { return groundPlaneEnabled_; }
+    void  setGroundPlaneEnabled(bool on) { groundPlaneEnabled_ = on; }
+    glm::vec3 groundAlbedo() const { return groundAlbedo_; }
+    void  setGroundAlbedo(const glm::vec3& a) { groundAlbedo_ = glm::clamp(a, glm::vec3(0.0f), glm::vec3(1.0f)); }
+
     // Grid collision + scatter (Phase 7 milestone 2). Re-uploads
     // objectBuffer_ every frame from CPU-simulated positions - no compute
     // shader or descriptor changes needed, since culling.comp already
@@ -416,6 +427,11 @@ public:
     RayTracingDescriptor&     rtDescriptor()      { return rtDescriptor_; }
     VulkanRayTracingPipeline& rtDebugPipeline()   { return rtDebugPipeline_; }
     VulkanRayTracingPipeline& rtShadowPipeline()  { return rtShadowPipeline_; }
+    // Phase 26 - one-bounce diffuse GI output (rgb = indirect irradiance,
+    // a = primary hit distance). Like rtImage_, it exists with or without
+    // RT (IBL set binding 4).
+    VulkanRtImage&            rtGiImage()         { return rtGiImage_; }
+    VulkanRayTracingPipeline& rtGiPipeline()      { return rtGiPipeline_; }
 
     // Phase 25 - RT shadows are available only when rtReady() and the
     // shadow pipeline could be created (its 144-byte push constant needs
@@ -438,6 +454,21 @@ public:
     bool rtShadowFallbackDebug() const     { return rtShadowFallbackDebug_; }
     void setRtShadowFallbackDebug(bool on) { rtShadowFallbackDebug_ = on; }
 
+    // Phase 26 - "Indirect diffuse: IBL irradiance / Ray traced (1 bounce)"
+    // (Lighting window). Available only when rtReady() and the GI
+    // pipeline could be created (its 192-byte push constant needs
+    // maxPushConstantsSize above the guaranteed 128). Default off.
+    bool rtGiAvailable() const     { return rtReady_ && rtGiPipelineReady_; }
+    bool rtGiEnabled() const       { return rtGiEnabled_; }
+    void setRtGiEnabled(bool on)   { rtGiEnabled_ = on; }
+    // Bounce rays per pixel per frame (no denoising until Phase 27).
+    int  rtGiRaysPerPixel() const  { return rtGiRaysPerPixel_; }
+    void setRtGiRaysPerPixel(int n) { rtGiRaysPerPixel_ = glm::clamp(n, 1, 16); }
+    // Debug: tint pixels where sceneIrradiance() fell back from RT GI to
+    // the irradiance cubemap (SceneData.lightDirection.w = 2).
+    bool rtGiFallbackDebug() const     { return rtGiFallbackDebug_; }
+    void setRtGiFallbackDebug(bool on) { rtGiFallbackDebug_ = on; }
+
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
     // raster): every grid instance uses LOD0's BLAS with transform
@@ -445,8 +476,10 @@ public:
     // same thing triangle.vert computes as ubo.model * pos + instancePos.
     // instanceCustomIndex bits 0-15 = object index (grid index, or
     // OBJECT_COUNT for the projectile, appended while active with LOD2's
-    // BLAS), bits 16-17 = BLAS LOD (Phase 25 - selects the geometry-table
-    // entry rtShadow.rchit reads vertices from).
+    // BLAS, or OBJECT_COUNT + 1 for the ground plane while enabled),
+    // bits 16-17 = geometry-table entry (Phase 25 - selects the mesh
+    // rtShadow.rchit reads vertices from; Phase 26 - also the material
+    // slot: 0 grid, 2 projectile, 3 ground plane).
     std::vector<VkAccelerationStructureInstanceKHR> buildRtInstances() const;
 
     // The render/culling bounding sphere radius itself - the same value
@@ -537,6 +570,10 @@ private:
 
     std::array<LODMesh, 3> lods_;
 
+    // Phase 26 - writes both frame slots' RT descriptor sets (TLAS, RT
+    // images, geometry table, environment/irradiance cubemaps).
+    void writeRtDescriptors();
+
     // Phase 24 - one BLAS per LOD mesh (built once), one per-frame-slot
     // TLAS. Only created when device_.rayTracingSupported().
     std::array<VulkanBlas, 3> blas_;
@@ -545,6 +582,12 @@ private:
     RayTracingDescriptor      rtDescriptor_;
     VulkanRayTracingPipeline  rtDebugPipeline_;
     VulkanRayTracingPipeline  rtShadowPipeline_;   // Phase 25
+    VulkanRtImage             rtGiImage_;          // Phase 26, sized to sceneColorTarget_
+    VulkanRayTracingPipeline  rtGiPipeline_;       // Phase 26
+    bool                      rtGiPipelineReady_ = false;
+    bool                      rtGiEnabled_ = false;
+    int                       rtGiRaysPerPixel_ = 4;
+    bool                      rtGiFallbackDebug_ = false;
     bool                      rtShadowPipelineReady_ = false;
     bool                      rtShadowsEnabled_ = false;
     bool                      rtShadowFallbackDebug_ = false;
@@ -674,5 +717,10 @@ private:
     // off - existing behavior since Phase 8 milestone 2 was always-on,
     // so this is a deliberate, visible default change, not a no-op one.
     bool                  texturesEnabled_ = false;
+
+    // Phase 26 - see accessor comment above.
+    GroundPlane           groundPlane_;
+    bool                  groundPlaneEnabled_ = false;
+    glm::vec3             groundAlbedo_ = glm::vec3(0.8f, 0.25f, 0.2f);   // red clay
 };
 

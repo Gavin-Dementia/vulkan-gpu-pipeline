@@ -27,6 +27,7 @@ struct PrimaryPayload   // must match rtShadow.rchit / rtShadow.rmiss
     float t;
     vec3  n;        // smooth normal, already on the ray's side
     vec3  origin;   // shadow-ray origin
+    uint  slot;     // Phase 26 - material slot (unused here)
 };
 
 layout(location = 0) rayPayloadEXT PrimaryPayload primary;
@@ -47,6 +48,7 @@ void main()
     primary.t = -1.0;
     primary.n = vec3(0.0);
     primary.origin = vec3(0.0);
+    primary.slot = 0u;
     traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xFF,
                 0, 0, 0,                 // sbt offset, sbt stride, miss index 0
                 origin, 0.001, dir, 1000.0,

@@ -74,6 +74,7 @@ set(SHADER_SRC
     ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rgen
     ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/rtShadowOcclusion.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/rtGI.rgen
     ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rchit
 )
 
@@ -186,6 +187,7 @@ set(VULKAN_PIPELINE_SRC
 set(VULKAN_RESOURCE_SRC
     src/vulkan/resource/ShaderLoader.cpp
     src/vulkan/resource/ObjLoader.cpp
+    src/vulkan/resource/GroundPlane.cpp
 )
 
 set(VULKAN_RENDERPASS_SRC

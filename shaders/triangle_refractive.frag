@@ -76,7 +76,7 @@ void main()
 
     vec3 kS_ambient = fresnelSchlickRoughness(NdotV, F0, roughness);
     vec3 kD_ambient = (vec3(1.0) - kS_ambient) * (1.0 - metallic);
-    vec3 irradiance = texture(irradianceMap, N).rgb;
+    vec3 irradiance = sceneIrradiance(N, fragWorldPos);   // Phase 26 - RT GI or irradiance cubemap
     vec3 diffuseIBL = kD_ambient * irradiance * finalAlbedo;
 
     vec3 R = reflect(-V, N);
@@ -123,6 +123,7 @@ void main()
 
     color = color / (color + vec3(1.0));
     color = applyRtShadowDebug(color);   // Phase 25 debug view, no-op by default
+    color = applyRtGiDebug(color);       // Phase 26 debug view, no-op by default
 
     outColor = vec4(color, 1.0);   // refractive draws don't use gridAlpha()/blending - see roadmap
 }

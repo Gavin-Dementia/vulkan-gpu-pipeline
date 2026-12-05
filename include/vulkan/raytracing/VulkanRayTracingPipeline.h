@@ -27,6 +27,19 @@ struct RtShadowPush
 };
 static_assert(sizeof(RtShadowPush) == 144, "RtShadowPush must stay 144 bytes");
 
+// Phase 26 - raygen push constant for the one-bounce GI pipeline
+// (rtGI.rgen). 192 bytes; same maxPushConstantsSize check as above.
+struct RtGiPush
+{
+    glm::mat4  invView;
+    glm::mat4  invProj;
+    glm::vec4  lightDir;      // xyz = direction the light travels
+    glm::vec4  sunRadiance;   // rgb = lightColor * lightIntensity
+    glm::vec4  groundAlbedo;  // rgb = VulkanContext::groundAlbedo() (material slot 3)
+    glm::uvec4 params;        // x = frame index (RNG seed), y = rays per pixel
+};
+static_assert(sizeof(RtGiPush) == 192, "RtGiPush must stay 192 bytes");
+
 // Phase 24 - a ray tracing pipeline with one raygen, N miss shaders
 // (Phase 25: the shadow pipeline needs a second one for the occlusion
 // ray) and one triangle hit group (closest-hit only), plus its shader

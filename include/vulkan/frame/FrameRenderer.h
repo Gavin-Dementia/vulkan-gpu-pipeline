@@ -47,6 +47,8 @@ private:
     // window. VK_NULL_HANDLE when RT isn't available. Re-registered after
     // every scene-target resize, same as sceneViewportSet_.
     VkDescriptorSet rtDebugSet_ = VK_NULL_HANDLE;
+    // Phase 26 - same, for the GI image (shown while RT GI is active).
+    VkDescriptorSet rtGiDebugSet_ = VK_NULL_HANDLE;
 
     // One-time default dock layout (Viewport centered, debug windows
     // docked to the right) - applied only on the first UI-stage frame so
@@ -85,9 +87,9 @@ private:
     // buffer begin/end/submit/present.
     void readbackFrameStats(const FrameContext& frame);
     void recordComputePass(VkCommandBuffer cmd);
-    // Phase 24 - TLAS build + RayTracingPass + the RT image's layout
+    // Phase 24 - TLAS build + RayTracingPass + the RT images' layout
     // transitions. A no-op unless rtReady() && (rtDebugEnabled() ||
-    // rtShadowsActive()).
+    // rtShadowsActive() || rtGiActive()).
     void recordRayTracingPass(VkCommandBuffer cmd);
 
     // Phase 25 - RT shadows requested and available this frame. Drives
@@ -95,6 +97,12 @@ private:
     bool rtShadowsActive() const
     {
         return context->rtShadowsAvailable() && context->rtShadowsEnabled();
+    }
+    // Phase 26 - RT GI requested and available this frame. Drives the GI
+    // trace in RayTracingPass and SceneData.lightDirection.w.
+    bool rtGiActive() const
+    {
+        return context->rtGiAvailable() && context->rtGiEnabled();
     }
     void recordShadowPass(VkCommandBuffer cmd);
     void recordRefractionCopy(VkCommandBuffer cmd);

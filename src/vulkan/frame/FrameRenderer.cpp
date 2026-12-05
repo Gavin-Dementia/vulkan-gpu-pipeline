@@ -217,21 +217,49 @@ void FrameRenderer::init(VulkanContext& ctx)
         [this](VkCommandBuffer cmd)
         {
             const bool shadows = rtShadowsActive();
-            auto& pipe = shadows ? context->rtShadowPipeline() : context->rtDebugPipeline();
             VkDescriptorSet set = context->rtDescriptor().set(currentFrame);
 
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.get());
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.layout(),
-                                    0, 1, &set, 0, nullptr);
-
             // Same view/projection the scene pass uses this frame; the RT
-            // image is always sized to sceneColorTarget_, so its aspect
+            // images are always sized to sceneColorTarget_, so their aspect
             // ratio is the scene's.
             VkExtent2D ext = context->rtImage().extent();
             float aspect = static_cast<float>(ext.width) / static_cast<float>(ext.height);
 
             const glm::mat4 invView = glm::inverse(context->camera().getViewMatrix());
             const glm::mat4 invProj = glm::inverse(context->camera().getProjectionMatrix(aspect));
+
+            // Phase 26 - one-bounce GI into its own image (RT binding 3).
+            // Independent of the rtImage trace below: disjoint images, so
+            // no barrier between the two.
+            if (rtGiActive())
+            {
+                auto& gi = context->rtGiPipeline();
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, gi.get());
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, gi.layout(),
+                                        0, 1, &set, 0, nullptr);
+                RtGiPush pc{};
+                pc.invView      = invView;
+                pc.invProj      = invProj;
+                pc.lightDir     = glm::vec4(glm::normalize(context->lightDirection()), 0.0f);
+                pc.sunRadiance  = glm::vec4(context->lightColor() * context->lightIntensity(), 0.0f);
+                pc.groundAlbedo = glm::vec4(context->groundAlbedo(), 0.0f);
+                pc.params       = glm::uvec4(static_cast<uint32_t>(frameCounter_),
+                                             static_cast<uint32_t>(context->rtGiRaysPerPixel()), 0u, 0u);
+                vkCmdPushConstants(cmd, gi.layout(), VK_SHADER_STAGE_RAYGEN_BIT_KHR,
+                                   0, sizeof(RtGiPush), &pc);
+                gi.traceRays(cmd, ext.width, ext.height);
+            }
+
+            // rtImage: RT shadows if active, else the debug view if on,
+            // else nothing (GI-only frame).
+            if (!shadows && !context->rtDebugEnabled())
+                return;
+
+            auto& pipe = shadows ? context->rtShadowPipeline() : context->rtDebugPipeline();
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.get());
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.layout(),
+                                    0, 1, &set, 0, nullptr);
+
             if (shadows)
             {
                 // Same normalized direction SceneData.lightDirection gets.
@@ -362,7 +390,10 @@ void FrameRenderer::init(VulkanContext& ctx)
             // Shared per-frame scene/light data - one upload, read by every
             // material's descriptor set at binding 2 (see SceneData.h).
             SceneData scene{};
-            scene.lightDirection = glm::vec4(glm::normalize(context->lightDirection()), 0.0f);
+            // w = RT GI active (Phase 26): 1 = pbr.glsl's sceneIrradiance()
+            // reads the GI image, 2 = also tint its fallback pixels cyan.
+            scene.lightDirection = glm::vec4(glm::normalize(context->lightDirection()),
+                !rtGiActive() ? 0.0f : (context->rtGiFallbackDebug() ? 2.0f : 1.0f));
             scene.lightColor     = glm::vec4(context->lightColor(), context->lightIntensity());
             scene.cameraPos      = glm::vec4(context->camera().position(), 1.0f);
             scene.lightViewProj  = context->lightViewProj();
@@ -402,6 +433,23 @@ void FrameRenderer::init(VulkanContext& ctx)
                 0, sizeof(SkyboxPushConstants), &skyPc
             );
             vkCmdDraw(cmd, 3, 1, 0, 0);
+
+            // Phase 26 - ground plane: always the opaque pipeline_ (whatever
+            // transparency/refraction mode the grid uses), drawn before any
+            // grid bucket so blended grid instances composite over it. The
+            // grid buckets below rebind their own pipeline and sets.
+            if (context->groundPlaneEnabled())
+            {
+                VulkanPipeline& opaque = context->pipeline();
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque.get());
+                VkDescriptorSet groundIblDs = context->iblDescriptor().set();
+                vkCmdBindDescriptorSets(
+                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque.getLayout(),
+                    1, 1, &groundIblDs, 0, nullptr
+                );
+                context->groundPlane().record(cmd, context->device().get(), opaque.getLayout(),
+                                              ubo.view, ubo.proj, context->groundAlbedo());
+            }
 
             // Alpha-blended sibling of pipeline_ once gridAlpha() < 1.0
             // (see docs/TECHNICAL_NOTES.md §43) - same shaders/layout, so
@@ -984,6 +1032,52 @@ void FrameRenderer::init(VulkanContext& ctx)
                         ImGui::TextWrapped("RT shadows unavailable (push constant limit)");
                 }
             }
+
+            // Phase 26 - indirect diffuse technique. "Ray traced" replaces
+            // the irradiance-cubemap term with one-bounce RT GI where RT
+            // and raster agree about the visible surface (pbr.glsl
+            // sceneIrradiance()). Specular IBL is unchanged.
+            {
+                const bool available = context->rtGiAvailable();
+                int mode = (available && context->rtGiEnabled()) ? 1 : 0;
+                const char* modes[] = { "IBL irradiance", "Ray traced (1 bounce)" };
+                if (!available)
+                    ImGui::BeginDisabled();
+                if (ImGui::Combo("Indirect diffuse", &mode, modes, IM_ARRAYSIZE(modes)))
+                    context->setRtGiEnabled(mode == 1);
+                if (rtGiActive())
+                {
+                    int rays = context->rtGiRaysPerPixel();
+                    if (ImGui::SliderInt("GI rays/pixel", &rays, 1, 16))
+                        context->setRtGiRaysPerPixel(rays);
+                    bool showFallback = context->rtGiFallbackDebug();
+                    if (ImGui::Checkbox("Show GI fallback (cyan)", &showFallback))
+                        context->setRtGiFallbackDebug(showFallback);
+                }
+                if (!available)
+                {
+                    ImGui::EndDisabled();
+                    if (context->device().rayTracingForceDisabled())
+                        ImGui::TextWrapped("Ray tracing disabled (RENDERER_DISABLE_RT=1)");
+                    else if (!context->rtReady())
+                        ImGui::TextWrapped("Ray tracing not supported on %s", context->device().deviceName());
+                    else
+                        ImGui::TextWrapped("RT GI unavailable (push constant limit)");
+                }
+            }
+
+            // Phase 26 - ground plane (raster + TLAS). Default off.
+            {
+                bool ground = context->groundPlaneEnabled();
+                if (ImGui::Checkbox("Ground plane", &ground))
+                    context->setGroundPlaneEnabled(ground);
+                if (ground)
+                {
+                    glm::vec3 albedo = context->groundAlbedo();
+                    if (ImGui::ColorEdit3("Ground albedo", &albedo.x))
+                        context->setGroundAlbedo(albedo);
+                }
+            }
             ImGui::End();
 
             // Milestone 1 verification: the grid's silhouette (from the
@@ -1019,6 +1113,13 @@ void FrameRenderer::init(VulkanContext& ctx)
                     float w = ImGui::GetContentRegionAvail().x;
                     float h = w * static_cast<float>(ext.height) / static_cast<float>(ext.width);
                     ImGui::Image((ImTextureID)(intptr_t)rtDebugSet_, ImVec2(w, h));
+
+                    // Phase 26 - the GI buffer, raw HDR rgb (no tonemap).
+                    if (rtGiActive())
+                    {
+                        ImGui::TextWrapped("GI buffer (raw HDR rgb)");
+                        ImGui::Image((ImTextureID)(intptr_t)rtGiDebugSet_, ImVec2(w, h));
+                    }
                 }
             }
             else if (context->device().rayTracingForceDisabled())
@@ -1056,9 +1157,14 @@ void FrameRenderer::init(VulkanContext& ctx)
     // Phase 24 - "RT Debug" window preview of the RT output image. Only
     // exists when RT is available; the window shows a text notice otherwise.
     if (context->rtReady())
+    {
         rtDebugSet_ = ImGui_ImplVulkan_AddTexture(
             context->rtImage().sampler(), context->rtImage().view(),
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        rtGiDebugSet_ = ImGui_ImplVulkan_AddTexture(
+            context->rtGiImage().sampler(), context->rtGiImage().view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
 
     std::cout << "[FrameRenderer] initialized (FrameGraph Stage B)\n";
 }
@@ -1153,7 +1259,8 @@ void FrameRenderer::recordComputePass(VkCommandBuffer cmd)
 // is on.
 void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
 {
-    if (!context->rtReady() || !(context->rtDebugEnabled() || rtShadowsActive()))
+    const bool gi = rtGiActive();
+    if (!context->rtReady() || !(context->rtDebugEnabled() || rtShadowsActive() || gi))
         return;
 
     context->tlas().recordBuild(cmd, currentFrame, context->buildRtInstances());
@@ -1173,32 +1280,54 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     // previous frame's ImGui sampling (fragment shader) - a WAR hazard
     // needs only the execution dependency, hence srcAccessMask = 0.
     // oldLayout UNDEFINED: every pixel is overwritten, old contents can go.
-    VkImageMemoryBarrier img{};
-    img.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    img.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    img.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    img.image               = context->rtImage().image();
-    img.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    img.oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;
-    img.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
-    img.srcAccessMask       = 0;
-    img.dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
+    // Each image gets its transitions only on frames that actually write
+    // it. Phase 26 - on GI-only frames (RT shadows and RT Debug both off)
+    // rtImage_ is left alone: transitioning it from UNDEFINED there would
+    // discard its contents with nothing rewriting them, so ticking "RT
+    // Debug" mid-GI would show one frame of garbage. Likewise the GI image
+    // is only transitioned on frames that trace GI; otherwise it stays
+    // SHADER_READ_ONLY with stale contents, which nothing reads
+    // (sceneIrradiance() is gated by SceneData.lightDirection.w).
+    const bool writesRtImage = rtShadowsActive() || context->rtDebugEnabled();
+    std::array<VkImage, 2> targets{};
+    uint32_t imgCount = 0;
+    if (writesRtImage) targets[imgCount++] = context->rtImage().image();
+    if (gi)            targets[imgCount++] = context->rtGiImage().image();
+
+    std::array<VkImageMemoryBarrier, 2> imgs{};
+    for (uint32_t i = 0; i < imgCount; i++)
+    {
+        VkImageMemoryBarrier& img = imgs[i];
+        img.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        img.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        img.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        img.image               = targets[i];
+        img.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        img.oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;
+        img.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
+        img.srcAccessMask       = 0;
+        img.dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
+    }
     vkCmdPipelineBarrier(cmd,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
-        0, 0, nullptr, 0, nullptr, 1, &img);
+        0, 0, nullptr, 0, nullptr, imgCount, imgs.data());
 
     graph->executeRayTracing(cmd);
 
-    // GENERAL -> SHADER_READ_ONLY for the "RT Debug" ImGui window.
-    img.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-    img.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    img.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    img.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    // GENERAL -> SHADER_READ_ONLY for the "RT Debug" ImGui window and the
+    // lit fragment shaders.
+    for (uint32_t i = 0; i < imgCount; i++)
+    {
+        imgs[i].oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
+        imgs[i].newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        imgs[i].srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        imgs[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    }
     vkCmdPipelineBarrier(cmd,
         VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        0, 0, nullptr, 0, nullptr, 1, &img);
+        0, 0, nullptr, 0, nullptr, imgCount, imgs.data());
 }
 
 // ===== Shadow: its own render pass, fixed-size shadow map target. Draws
@@ -1473,6 +1602,14 @@ void FrameRenderer::drawFrame()
             ImGui_ImplVulkan_RemoveTexture(rtDebugSet_);
             rtDebugSet_ = ImGui_ImplVulkan_AddTexture(
                 context->rtImage().sampler(), context->rtImage().view(),
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        // Phase 26 - and the GI image.
+        if (rtGiDebugSet_ != VK_NULL_HANDLE)
+        {
+            ImGui_ImplVulkan_RemoveTexture(rtGiDebugSet_);
+            rtGiDebugSet_ = ImGui_ImplVulkan_AddTexture(
+                context->rtGiImage().sampler(), context->rtGiImage().view(),
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         resizePending_ = false;

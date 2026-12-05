@@ -2,23 +2,29 @@
 
 #include <stdexcept>
 
+namespace
+{
+VkDescriptorSetLayoutBinding makeBinding(uint32_t binding, VkDescriptorType type, VkShaderStageFlags stages)
+{
+    VkDescriptorSetLayoutBinding b{};
+    b.binding         = binding;
+    b.descriptorType  = type;
+    b.descriptorCount = 1;
+    b.stageFlags      = stages;
+    return b;
+}
+}
+
 void RayTracingDescriptor::create(VkDevice device)
 {
-    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
-    bindings[0].binding         = 0;
-    bindings[0].descriptorType  = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-    bindings[0].descriptorCount = 1;
-    bindings[0].stageFlags      = VK_SHADER_STAGE_RAYGEN_BIT_KHR;
-
-    bindings[1].binding         = 1;
-    bindings[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    bindings[1].descriptorCount = 1;
-    bindings[1].stageFlags      = VK_SHADER_STAGE_RAYGEN_BIT_KHR;
-
-    bindings[2].binding         = 2;
-    bindings[2].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    bindings[2].descriptorCount = 1;
-    bindings[2].stageFlags      = VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR;
+    const std::array<VkDescriptorSetLayoutBinding, 6> bindings = {
+        makeBinding(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+        makeBinding(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+        makeBinding(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,             VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR),
+        makeBinding(3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+        makeBinding(4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+        makeBinding(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+    };
 
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
     layoutInfo.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -27,10 +33,11 @@ void RayTracingDescriptor::create(VkDevice device)
     if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &layout_) != VK_SUCCESS)
         throw std::runtime_error("RayTracingDescriptor: failed to create layout");
 
-    std::array<VkDescriptorPoolSize, 3> sizes{};
+    std::array<VkDescriptorPoolSize, 4> sizes{};
     sizes[0] = { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, kSlots };
-    sizes[1] = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kSlots };
+    sizes[1] = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * kSlots };
     sizes[2] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSlots };
+    sizes[3] = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * kSlots };
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -52,45 +59,61 @@ void RayTracingDescriptor::create(VkDevice device)
         throw std::runtime_error("RayTracingDescriptor: failed to allocate sets");
 }
 
-void RayTracingDescriptor::update(VkDevice device, uint32_t slot,
-                                  VkAccelerationStructureKHR tlas, VkImageView outputView,
-                                  VkBuffer geometryTable, VkDeviceSize geometryTableSize)
+void RayTracingDescriptor::update(VkDevice device, uint32_t slot, const RtDescriptorResources& res)
 {
     VkWriteDescriptorSetAccelerationStructureKHR asInfo{};
     asInfo.sType                      = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
     asInfo.accelerationStructureCount = 1;
-    asInfo.pAccelerationStructures    = &tlas;
+    asInfo.pAccelerationStructures    = &res.tlas;
 
-    VkDescriptorImageInfo imgInfo{};
-    imgInfo.imageView   = outputView;
-    imgInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    VkDescriptorImageInfo rtInfo{};
+    rtInfo.imageView   = res.rtView;
+    rtInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
     VkDescriptorBufferInfo geoInfo{};
-    geoInfo.buffer = geometryTable;
+    geoInfo.buffer = res.geometryTable;
     geoInfo.offset = 0;
-    geoInfo.range  = geometryTableSize;
+    geoInfo.range  = res.geometrySize;
 
-    std::array<VkWriteDescriptorSet, 3> writes{};
-    writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[0].pNext           = &asInfo;
-    writes[0].dstSet          = sets_[slot];
-    writes[0].dstBinding      = 0;
-    writes[0].descriptorCount = 1;
-    writes[0].descriptorType  = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+    VkDescriptorImageInfo giInfo{};
+    giInfo.imageView   = res.giView;
+    giInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
-    writes[1].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[1].dstSet          = sets_[slot];
-    writes[1].dstBinding      = 1;
-    writes[1].descriptorCount = 1;
-    writes[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    writes[1].pImageInfo      = &imgInfo;
+    VkDescriptorImageInfo envInfo{};
+    envInfo.imageView   = res.envView;
+    envInfo.sampler     = res.envSampler;
+    envInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-    writes[2].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[2].dstSet          = sets_[slot];
-    writes[2].dstBinding      = 2;
-    writes[2].descriptorCount = 1;
-    writes[2].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    writes[2].pBufferInfo     = &geoInfo;
+    VkDescriptorImageInfo irrInfo{};
+    irrInfo.imageView   = res.irrView;
+    irrInfo.sampler     = res.irrSampler;
+    irrInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    auto write = [&](uint32_t binding, VkDescriptorType type)
+    {
+        VkWriteDescriptorSet w{};
+        w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet          = sets_[slot];
+        w.dstBinding      = binding;
+        w.descriptorCount = 1;
+        w.descriptorType  = type;
+        return w;
+    };
+
+    std::array<VkWriteDescriptorSet, 6> writes = {
+        write(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR),
+        write(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
+        write(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
+        write(3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
+        write(4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
+        write(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
+    };
+    writes[0].pNext       = &asInfo;
+    writes[1].pImageInfo  = &rtInfo;
+    writes[2].pBufferInfo = &geoInfo;
+    writes[3].pImageInfo  = &giInfo;
+    writes[4].pImageInfo  = &envInfo;
+    writes[5].pImageInfo  = &irrInfo;
 
     vkUpdateDescriptorSets(device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }

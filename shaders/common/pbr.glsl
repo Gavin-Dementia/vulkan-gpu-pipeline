@@ -26,7 +26,10 @@ layout(location = 0) out vec4 outColor;
 layout(binding = 1) uniform sampler2D texSampler;
 
 layout(binding = 2) uniform SceneData {
-    vec4 lightDirection; // xyz = direction the light travels; surface-to-light = -xyz
+    vec4 lightDirection; // xyz = direction the light travels; surface-to-light = -xyz;
+                         // w = 1.0 when RT GI is active this frame, 2.0 = active +
+                         // tint the irradiance-map fallback pixels (Phase 26,
+                         // see sceneIrradiance())
     vec4 lightColor;     // rgb = color, a = intensity
     vec4 cameraPos;      // xyz = world-space camera position
     mat4 lightViewProj;  // unused here - fragLightSpacePos already carries the transformed position
@@ -58,6 +61,9 @@ layout(set = 1, binding = 2) uniform sampler2D brdfLUT;
 // Phase 25 - RT output image (R = visibility, G = primary hit distance
 // while RT shadows are on). Always bound; see IBLDescriptor.h.
 layout(set = 1, binding = 3) uniform sampler2D rtShadowImage;
+// Phase 26 - RT GI image (rgb = one-bounce indirect irradiance in the same
+// convention as irradianceMap, a = primary hit distance). Always bound.
+layout(set = 1, binding = 4) uniform sampler2D rtGiImage;
 
 layout(push_constant) uniform MaterialPushConstants {
     vec4 albedo;             // rgb used, a = opacity (transparentPipeline_ only)
@@ -194,14 +200,22 @@ float calcShadow(vec4 lightSpacePos, vec3 N, vec3 L)
 // shadow map. Both return 1 = lit.
 bool rtShadowFellBack = false;   // set by sceneShadow(), read by applyRtShadowDebug()
 
+// Shared by sceneShadow() and sceneIrradiance() (Phase 26): does the RT
+// primary hit for this pixel (rtDist, 0 = miss) land on the surface this
+// fragment belongs to?
+bool rtDistanceAgrees(float rtDist, vec3 worldPos)
+{
+    float d = length(worldPos - scene.cameraPos.xyz);
+    return rtDist > 0.0 && abs(rtDist - d) <= 0.02 * d + 0.05;
+}
+
 float sceneShadow(vec4 lightSpacePos, vec3 N, vec3 L, vec3 worldPos)
 {
     if (scene.shadowParams.w < 0.5)
         return calcShadow(lightSpacePos, N, L);
 
     vec4 rt = texelFetch(rtShadowImage, ivec2(gl_FragCoord.xy), 0);
-    float d = length(worldPos - scene.cameraPos.xyz);
-    if (rt.g <= 0.0 || abs(rt.g - d) > 0.02 * d + 0.05)
+    if (!rtDistanceAgrees(rt.g, worldPos))
     {
         rtShadowFellBack = true;
         return calcShadow(lightSpacePos, N, L);
@@ -217,5 +231,38 @@ vec3 applyRtShadowDebug(vec3 color)
 {
     if (scene.shadowParams.w > 1.5 && rtShadowFellBack)
         return mix(color, vec3(1.0, 0.0, 1.0), 0.6);
+    return color;
+}
+
+// Phase 26 - diffuse ambient irradiance used by the lit fragment shaders,
+// in irradianceMap's convention (kD * irradiance * albedo). With RT GI off
+// (lightDirection.w == 0) this is exactly the irradiance-cubemap lookup.
+// With it on, the GI image holds a one-bounce estimate per pixel, trusted
+// only where its primary hit agrees with this fragment (same test and
+// same LOD0-vs-LOD1/2 reasoning as sceneShadow()); elsewhere it falls back
+// to the cubemap.
+bool rtGiFellBack = false;   // set by sceneIrradiance(), read by applyRtGiDebug()
+
+vec3 sceneIrradiance(vec3 N, vec3 worldPos)
+{
+    if (scene.lightDirection.w < 0.5)
+        return texture(irradianceMap, N).rgb;
+
+    vec4 gi = texelFetch(rtGiImage, ivec2(gl_FragCoord.xy), 0);
+    if (!rtDistanceAgrees(gi.a, worldPos))
+    {
+        rtGiFellBack = true;
+        return texture(irradianceMap, N).rgb;
+    }
+    return gi.rgb;
+}
+
+// "Show GI fallback" debug view (lightDirection.w == 2): tints the pixels
+// where sceneIrradiance() fell back to the irradiance cubemap. No-op
+// otherwise.
+vec3 applyRtGiDebug(vec3 color)
+{
+    if (scene.lightDirection.w > 1.5 && rtGiFellBack)
+        return mix(color, vec3(0.0, 1.0, 1.0), 0.6);
     return color;
 }

@@ -70,7 +70,7 @@ void main()
     // direct term's plain fresnelSchlick), used for both halves below.
     vec3 kS_ambient = fresnelSchlickRoughness(NdotV, F0, roughness);
     vec3 kD_ambient = (vec3(1.0) - kS_ambient) * (1.0 - metallic);
-    vec3 irradiance = texture(irradianceMap, N).rgb;
+    vec3 irradiance = sceneIrradiance(N, fragWorldPos);   // Phase 26 - RT GI or irradiance cubemap
     vec3 diffuseIBL = kD_ambient * irradiance * finalAlbedo;
 
     // Specular half (Milestone 3): prefilteredMap's mip chosen by
@@ -97,6 +97,7 @@ void main()
     // encodes on write; an extra pow() here would double-gamma and wash out.
     color = color / (color + vec3(1.0));
     color = applyRtShadowDebug(color);   // Phase 25 debug view, no-op by default
+    color = applyRtGiDebug(color);       // Phase 26 debug view, no-op by default
 
     // material.albedo.a is 1.0 for every draw using the opaque pipeline_
     // (VulkanContext::gridAlpha()'s default), so this is a no-op change
