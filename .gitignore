@@ -104,3 +104,13 @@ Testing/
 .DS_Store
 Thumbs.db
 
+
+# =========================
+# graphify knowledge graph output
+# =========================
+graphify-out/
+
+# =========================
+# Implementation plans (local working documents)
+# =========================
+docs/superpowers/plans/
