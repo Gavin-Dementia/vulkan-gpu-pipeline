@@ -18,7 +18,7 @@ Application                     — input polling, deltaTime, world-sim tick
 │                                  scene().update(): velocity+damping
 │                                  integration, projectile-vs-grid blast,
 │                                  mutual instance pushout (SceneSimulation,
-│                                  CPU only); then re-uploads objectBuffer_
+│                                  CPU only); then re-uploads culling().objectBuffer()
 │                                  every frame
 ├── scene().updateSpin()          accumulated angle, T pauses/resumes
 └── VulkanContext
@@ -28,6 +28,10 @@ Application                     — input polling, deltaTime, world-sim tick
     ├── scene()                 SceneSimulation — CPU scene simulation
     │                            (instances, spin, collision params,
     │                            deltaTime clamp, projectile), §51 step 2
+    ├── shadow() / ibl() / culling()
+    │                            ShadowResources / IblResources /
+    │                            CullingResources — GPU resource groups
+    │                            (vulkan/context/), §51 step 3
     ├── initCore()              instance → device → swapchain → depth →
     │                            renderpass → pipeline (+ push-constant
     │                            range) → framebuffer; sceneDataBuffer_ +
@@ -133,11 +137,11 @@ before this split — see `TECHNICAL_NOTES.md` §11):
   it can't share the grid's UBO — and a shared `sceneDataBuffer_`
   (light + camera data, `TECHNICAL_NOTES.md` §19) created *before* both
   descriptor sets, since both reference it at binding 2. Also creates the
-  shadow map's image/view/sampler (`shadowMap_`, before both descriptor
-  sets, which bind it at binding 3) and, after the main pipeline/
-  framebuffer, its depth-only render pass, fixed-resolution framebuffer,
-  and pipeline (`shadowRenderPass_`/`shadowFramebuffer_`/
-  `shadowPipeline_`) — see "Shadow mapping" below
+  shadow map's image/view/sampler (`shadow_.createMap()`, before both
+  descriptor sets, which bind it at binding 3) and, after the main
+  pipeline/framebuffer, its depth-only render pass, fixed-resolution
+  framebuffer, and pipeline (`shadow_.createPass()`) — see "Shadow
+  mapping" below
 - `initSceneData()` — OBJ mesh loading + deduplication for 3 LOD meshes
   (`suzanne_pbr.obj`, `suzanne_lod1_uv.obj`, `suzanne_lod2_uv.obj`), vertex/index
   buffer upload per LOD, 7×7×7 instance grid generation, plus a 1-entry
@@ -146,7 +150,10 @@ before this split — see `TECHNICAL_NOTES.md` §11):
   (343 entries, not duplicated per LOD), 3 parallel sets of
   {visible-instance buffer, indirect draw buffer} — one set per LOD
   level — frustum uniform buffer, compute descriptor set (8 bindings),
-  compute pipeline. The initial object buffer is filled from
+  compute pipeline. The per-LOD pairs stay in `lods_[]`; everything
+  else is `culling_` (`CullingResources`, see below), created by
+  `culling_.createBuffers()` before the LOD pairs and
+  `culling_.createPipelines()` after. The initial object buffer is filled from
   `scene().positions()` — `initSceneData()` hands the grid's rest
   positions to `SceneSimulation::init()`, which keeps them for
   `resetInstanceFormation()` (see "Grid collision + scatter" below).
@@ -173,10 +180,36 @@ collision radius, restitution, the deltaTime clamp and the projectile —
 lives in `SceneSimulation` (`include/core/SceneSimulation.h`, no Vulkan),
 owned by `VulkanContext` and exposed as `scene()`.
 `VulkanContext::updateInstanceSimulation(dt)` is a thin wrapper:
-`scene_.update(dt)`, then the `objectBuffer_`/`clusterBuffer_` uploads.
+`scene_.update(dt)`, then the `culling_.objectBuffer()`/`clusterBuffer()`
+uploads.
 `buildRtInstances()` and `lightViewProj()` read through `scene_`.
 `boundingSphereRadius_` stays in `VulkanContext` (mesh-derived, also used
 for culling); `SceneSimulation` keeps a copy for its separation distance.
+
+**Resource sub-objects (split step 3).** Three GPU resource groups are
+classes in `include/vulkan/context/`, owned by `VulkanContext` as value
+members and exposed as `shadow()`, `ibl()`, `culling()`. Each takes its
+inputs as arguments and never reaches back into `VulkanContext`;
+`VulkanContext` calls their create/destroy at the same points, in the
+same order, as when the members were its own.
+- `ShadowResources` — shadow map + depth-only render pass, framebuffer,
+  pipeline. Two-phase: `createMap()` early in `initCore()` (the grid,
+  projectile and ground-plane descriptor sets bind the map),
+  `createPass()` later. `lightViewProj()` stays in `VulkanContext`.
+- `IblResources` — environment/irradiance/prefiltered cubemaps, BRDF LUT,
+  skybox descriptor, IBL descriptor (set 1). `bake(device, pool,
+  lightDirection)` is the whole one-shot bake; `createDescriptor()` takes
+  the RT shadow/GI images, which stay in `VulkanContext` and are created
+  between the two calls. `resizeSceneTarget()` refreshes bindings 3/4
+  through `ibl().descriptor().updateRtImages()`. The live
+  `skyboxPipeline_` stays in `VulkanContext` with the other
+  viewport-baked pipelines that `resizeSceneTarget()` rebuilds.
+- `CullingResources` — object buffer, camera/light frustum UBOs, the
+  shadow pass's light-culled instance set, the cluster buffers, the
+  compute descriptor set and the fine/coarse/sort compute pipelines.
+  The per-LOD visible/indirect buffers stay in `LODMesh` (they are the
+  geometry pass's vertex input); `createPipelines()` receives their
+  handles as `CullingLodBuffers`.
 
 ### Grid collision + scatter (Phase 7 milestone 2)
 
@@ -494,8 +527,9 @@ naive reuse would have introduced a silent bug.
   instance buffer, 9: shadow indirect-draw buffer, 10: light-frustum
   UBO — reuses the `FrustumPlanes` struct/layout, only `planes[6]` is
   meaningful for the light).
-- `VulkanContext::shadowVisibleInstanceBuffer()` /
-  `shadowIndirectDrawBuffer()` / `lightFrustumBuffer()` — new buffers,
+- `shadowVisibleInstanceBuffer()` / `shadowIndirectDrawBuffer()` /
+  `lightFrustumBuffer()` (on `VulkanContext` then, `culling()` since
+  split step 3) — new buffers,
   same `{visibleInstanceBuffer, indirectDrawBuffer}` shape a single
   LOD's already uses, sized for worst case (all `OBJECT_COUNT` visible),
   indexed by LOD0's index count (the shadow pass always draws LOD0
@@ -1146,16 +1180,19 @@ Application
     ├── VulkanDepthBuffer
     ├── VulkanRenderPass
     ├── VulkanPipeline (graphics)
-    ├── VulkanComputePipeline
-    ├── VulkanShadowMap / VulkanRenderPass (depth-only) / VulkanFramebuffer
-    │     (depth-only) / VulkanShadowPipeline (see "Shadow mapping" module notes)
+    ├── shadow_ : ShadowResources { VulkanShadowMap / VulkanRenderPass (depth-only) /
+    │     VulkanFramebuffer (depth-only) / VulkanShadowPipeline } (see "Shadow
+    │     mapping" module notes)
     ├── VulkanSceneColorTarget / VulkanDepthBuffer (sceneColorDepth_) /
     │     VulkanRenderPass (offscreen-color) / VulkanFramebuffer - the
     │     offscreen scene target GeometryPass now renders into, sampled by
     │     ImGui's "Viewport" window (see "Dockable viewport" module notes)
     ├── VulkanDescriptor (graphics, 7 bindings: UBO / albedo / SceneData /
     │     shadow map / normal / metallic-roughness / AO combined-image-samplers)
-    ├── ComputeDescriptor (compute, 20 bindings: object / 3×visible / 3×indirect /
+    ├── culling_ : CullingResources { ComputeDescriptor + computePipeline_ (fine) /
+    │     computePipelineCoarse_ / sortPipeline_ sharing it, ObjectBuffer /
+    │     FrustumBuffer, and the shadow-pass and cluster buffers listed below }
+    │     ComputeDescriptor (compute, 20 bindings: object / 3×visible / 3×indirect /
     │     camera frustum / shadow-visible / shadow-indirect / light frustum /
     │     cluster bounds / cluster-visible-camera / cluster-visible-light /
     │     3×visible-special / 3×indirect-special — the last 6, bindings
@@ -1167,8 +1204,8 @@ Application
     │     and refractive siblings of pipeline_, see "Transparency" sections above)
     ├── sceneColorCopy_ / refractionDescriptor_ (Phase 23 M1 - previous-frame
     │     scene capture + its sampler descriptor, see §45)
-    ├── ObjectBuffer (shared, 343 entries, re-uploaded every frame) / FrustumBuffer
-    ├── shadowVisibleInstanceBuffer_ / shadowIndirectDrawBuffer_ / lightFrustumBuffer_
+    ├── culling_: ObjectBuffer (shared, 343 entries, re-uploaded every frame) / FrustumBuffer
+    ├── culling_: shadowVisibleInstanceBuffer_ / shadowIndirectDrawBuffer_ / lightFrustumBuffer_
     │     (shadow pass's light-frustum-culled instance set, same shape as a
     │      single LOD's {VisibleInstanceBuffer, IndirectDrawBuffer} - see
     │      "Light-frustum culling for the shadow pass" module notes)
@@ -1177,10 +1214,10 @@ Application
     │     VulkanDevice::rayTracingSupported(); see "Ray tracing" module notes)
     ├── rtImage_ / rtGiImage_ (RT output + RT GI images - created
     │     unconditionally since Phase 25/26, because they are also
-    │     iblDescriptor_'s set 1 bindings 3/4)
+    │     ibl_.descriptor()'s set 1 bindings 3/4)
     ├── groundPlane_ (Phase 26 - optional floor: own mesh/instance buffer,
     │     UBO+descriptor, BLAS with RT; see "Ray tracing" module notes)
-    ├── computePipelineCoarse_ / clusterBuffer_ / clusterVisibleCameraBuffer_ /
+    ├── culling_: computePipelineCoarse_ / clusterBuffer_ / clusterVisibleCameraBuffer_ /
     │     clusterVisibleLightBuffer_ (hierarchical culling's coarse pass -
     │     64 clusters, re-uploaded every frame like ObjectBuffer - see
     │     "Hierarchical / two-stage GPU culling" module notes)
@@ -1189,13 +1226,17 @@ Application
     │     clamp, Projectile — see "Grid collision + scatter" module notes)
     ├── Material (material_ - bundles 4 VulkanTexture: albedo/normal/
     │     metallic-roughness/AO, see "Lighting" module notes)
-    ├── environmentCubemap_ / skyboxDescriptor_ / skyboxPipeline_ (IBL
+    ├── ibl_ : IblResources { environmentCubemap_ / skyboxDescriptor_ /
+    │     irradianceCubemap_ / prefilteredCubemap_ / brdfLut_ / iblDescriptor_ }
+    │     (split step 3, §51); the IBL milestones below
+    ├── ibl_: environmentCubemap_ / skyboxDescriptor_, + skyboxPipeline_ (own
+    │     member, viewport-baked) (IBL
     │     Milestone 1 - baked-once procedural sky cubemap + the live
     │     skybox draw that samples it, see "Image-Based Lighting" module
     │     notes)
-    ├── irradianceCubemap_ (IBL Milestone 2 - baked-once diffuse
+    ├── ibl_: irradianceCubemap_ (IBL Milestone 2 - baked-once diffuse
     │     irradiance cubemap, see "Image-Based Lighting" module notes)
-    ├── prefilteredCubemap_ / brdfLut_ / iblDescriptor_ (IBL Milestone 3 -
+    ├── ibl_: prefilteredCubemap_ / brdfLut_ / iblDescriptor_ (IBL Milestone 3 -
     │     baked-once specular-prefiltered mip-chain cubemap + BRDF LUT,
     │     bundled with irradianceCubemap_ into iblDescriptor_ bound as
     │     pipeline_'s set 1 - IBL is now complete; Phase 25 added binding 3,
@@ -1268,7 +1309,7 @@ VulkanContext::updateInstanceSimulation(dt)
    │    ├─ integrate velocity + damping into the live positions
    │    ├─ projectile-vs-grid blast check (one explosion per flight)
    │    └─ mutual instance-vs-instance overlap pushout (O(n²), every frame)
-   └─ re-upload objectBuffer_ / clusterBuffer_ from scene_.positions()
+   └─ re-upload culling_.objectBuffer() / clusterBuffer() from scene_.positions()
         │
 scene().updateSpin(dt)              — accumulated angle, skipped if paused
         │

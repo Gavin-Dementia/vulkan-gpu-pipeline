@@ -3993,6 +3993,45 @@ pixels (one `ground` run differed only in the grid's spin angle and
 re-ran at 0 px twice, so it was treated as a stray key press during the
 run); 0 validation lines throughout.
 
+**Step 3 done (2026-12-06): resource sub-objects.** Three GPU resource
+groups moved into classes in `vulkan/context/`, owned by `VulkanContext`
+as `shadow()`, `ibl()` and `culling()`, one commit each:
+- **`ShadowResources`** — shadow map, its depth-only render pass and
+  framebuffer, shadow pipeline. Creation stays two-phase because the
+  grid, projectile and ground-plane descriptor sets bind the map's
+  view/sampler before the render pass exists: `createMap()` where
+  `shadowMap_.create()` was, `createPass()` where the pass/framebuffer/
+  pipeline were. (The ground plane was a third reader the plan had not
+  listed; the compiler found it.)
+- **`IblResources`** — environment/irradiance/prefiltered cubemaps, BRDF
+  LUT, skybox and IBL descriptor sets. The ~380-line bake moved verbatim
+  into `bake(device, pool, lightDirection)`; only the three context
+  members it read became parameters. The RT shadow/GI images stay in
+  `VulkanContext` (they belong to ray tracing, step 4) and are passed to
+  `createDescriptor()`; `resizeSceneTarget()` and `writeRtDescriptors()`
+  reach the IBL objects through `ibl_`. The live skybox pipeline stays in
+  `VulkanContext`: its viewport is baked in, so it is rebuilt on resize
+  with the other three scene-target pipelines.
+- **`CullingResources`** — object buffer, camera/light frustum UBOs, the
+  shadow pass's light-culled instance set, cluster buffers, compute
+  descriptor set and the fine/coarse/sort pipelines. The per-LOD
+  visible/indirect buffers stay in `LODMesh` (they are the geometry
+  pass's vertex input); `createPipelines()` gets their handles as a
+  `CullingLodBuffers` struct. `OBJECT_COUNT`/`CLUSTER_COUNT` are passed in
+  as counts so the class does not include `VulkanContext.h`. The LOD
+  buffers are now allocated after the culling buffers rather than
+  between the object and frustum buffers; nothing depends on that order.
+
+Every group's `destroy()` keeps the old relative order and is called
+where the members used to be destroyed. This step changes object
+lifetimes rather than math, so the validation layer was the main check:
+0 lines after each commit across the 5 standard shots, a new `rtresize`
+run (RT shadows on, then two resizes: exercises `updateRtImages()` and
+`writeRtDescriptors()` through `ibl_`) and the sim self-test's full
+init/cleanup. The 4 pixel-stable shots stayed at 0 differing pixels, the
+self-test checksum stayed `0x8965ce179624ce49`, and the GPU Culling
+Stats panel numbers matched the baseline.
+
 **Caveat about the tool.** The AST graph resolves only the first link of
 a chained call: `context->camera().getViewMatrix()` produces an edge to
 `camera()` but none to `Camera::getViewMatrix()`. "Who calls X" questions
@@ -4167,9 +4206,11 @@ search.
   render settings to `RenderSettings`. That also fixed the latent LOD2
   issue the analysis found (`initSceneData()` set the threshold by direct
   assignment, bypassing the `lod1 >= lod2` invariant). Step 2 done
-  (2026-12-06): scene simulation moved to `SceneSimulation`. Still open:
-  resource sub-objects (step 3), ray tracing (step 4), and moving the
-  ImGui panel out of `FrameRenderer::init()`.
+  (2026-12-06): scene simulation moved to `SceneSimulation`. Step 3 done
+  (2026-12-06): shadow map, IBL and culling resources moved to
+  `ShadowResources`/`IblResources`/`CullingResources`. Still open: ray
+  tracing (step 4) and moving the ImGui panel out of
+  `FrameRenderer::init()`.
 
 ---
 

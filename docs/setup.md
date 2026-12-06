@@ -96,6 +96,8 @@ vulkan-gpu-pipeline/
 │       ├── buffer/            VulkanBuffer, VertexBuffer, IndexBuffer,
 │       │                      UniformBuffer, IndirectDrawBuffer
 │       ├── command/           VulkanCommandPool
+│       ├── context/           ShadowResources, IblResources, CullingResources
+│       │                      (resource groups owned by VulkanContext)
 │       ├── core/              VulkanInstance
 │       ├── culling/           Frustum (Gribb-Hartmann plane extraction)
 │       ├── descriptor/        VulkanDescriptor, ComputeDescriptor,
