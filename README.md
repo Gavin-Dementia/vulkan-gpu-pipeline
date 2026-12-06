@@ -56,7 +56,7 @@ designed around a **FrameGraph DAG** for explicit pass dependency and execution 
 | Ray-Traced Shadows (primary + shadow ray, shadow-map fallback at LOD silhouettes) | ✅ RTX-class GPU required, off by default — see below |
 | One-Bounce Ray-Traced Diffuse GI (irradiance-cubemap fallback) + optional ground plane | ✅ RTX-class GPU required, off by default, **very noisy until a denoiser lands** — see below |
 
-*Transparency: `VulkanContext::gridAlpha()` selects alpha blending,
+*Transparency: `RenderSettings::gridAlpha()` selects alpha blending,
 `refractionEnabled()`/`refractionIOR()` select real screen-space
 refraction instead (sampling the previous frame's composited scene — see
 `docs/TECHNICAL_NOTES.md` §45), and `mixedMaterialsEnabled()` lets a

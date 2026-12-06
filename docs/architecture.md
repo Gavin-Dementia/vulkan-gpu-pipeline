@@ -839,7 +839,7 @@ approximation) and compares that against `lodParams.x`/`.y`, instead of
 comparing raw distance against a flat threshold — so the same threshold
 means the same apparent size regardless of camera FOV or output
 resolution, where a flat world-unit distance didn't.
-`VulkanContext::lod1ScreenSize()`/`lod2ScreenSize()`/setters keep
+`RenderSettings::lod1ScreenSize()`/`lod2ScreenSize()`/setters keep
 `lod1ScreenSize_ >= lod2ScreenSize_` (the inverse of the old distance
 invariant — screen size shrinks with distance, so LOD1's threshold, the
 closer/bigger boundary, must stay the larger pixel value). Two sliders
@@ -934,7 +934,7 @@ transposition (not bitonic).
 
 See `docs/TECHNICAL_NOTES.md` §44. `MaterialPushConstants::
 metallicRoughness.z` (previously unused) is `1.0`/`0.0` for use-textures/
-flat-shading, set from `VulkanContext::texturesEnabled()` (default
+flat-shading, set from `RenderSettings::texturesEnabled()` (default
 **false**) when the grid's and projectile's push constants are built
 each frame. `triangle.frag` branches on it — since it's a push constant,
 identical for every fragment in a draw, branching around the `texSampler`/
@@ -952,7 +952,7 @@ Closes all three gaps Phase 21 explicitly left open. See
 Phase 23 entry has the milestone-by-milestone summary.
 
 - **M1 — Refraction/IOR (§45).** Global toggle
-  (`VulkanContext::refractionEnabled()`/`refractionIOR()`), takes
+  (`RenderSettings::refractionEnabled()`/`refractionIOR()`), takes
   priority over `gridAlpha()` when both are set. Instead of splitting
   `GeometryPass` into two render passes for a same-frame background
   capture, a new `sceneColorCopy_` is `vkCmdCopyImage`'d from the
