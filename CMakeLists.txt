@@ -212,6 +212,7 @@ set(VULKAN_TEXTURE_SRC
 
 set(VULKAN_CONTEXT_SRC
     src/vulkan/context/ShadowResources.cpp
+    src/vulkan/context/IblResources.cpp
 )
 
 set(VULKAN_RAYTRACING_SRC

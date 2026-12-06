@@ -419,7 +419,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // draw below already uses. See docs/TECHNICAL_NOTES.md (IBL
             // Milestone 1).
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, context->skyboxPipeline().get());
-            VkDescriptorSet skyDs = context->skyboxDescriptor().set();
+            VkDescriptorSet skyDs = context->ibl().skyboxDescriptor().set();
             vkCmdBindDescriptorSets(
                 cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                 context->skyboxPipeline().layout(), 0, 1, &skyDs, 0, nullptr
@@ -442,7 +442,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             {
                 VulkanPipeline& opaque = context->pipeline();
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque.get());
-                VkDescriptorSet groundIblDs = context->iblDescriptor().set();
+                VkDescriptorSet groundIblDs = context->ibl().descriptor().set();
                 vkCmdBindDescriptorSets(
                     cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque.getLayout(),
                     1, 1, &groundIblDs, 0, nullptr
@@ -502,7 +502,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 // by every material - rebound per bucket since mixed mode
                 // can switch pipelines (and therefore layouts) between
                 // buckets, unlike the single-pipeline case pre-M2.
-                VkDescriptorSet iblDs = context->iblDescriptor().set();
+                VkDescriptorSet iblDs = context->ibl().descriptor().set();
                 vkCmdBindDescriptorSets(
                     cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe.getLayout(),
                     1, 1, &iblDs, 0, nullptr
