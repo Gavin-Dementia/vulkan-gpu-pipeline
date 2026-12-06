@@ -4050,7 +4050,7 @@ shadow/GI pipelines and the three availability flags moved into
 - **`buildRtInstances()` stays in `VulkanContext`.** It turns scene
   positions, spin, projectile, ground-plane setting and the BLAS
   addresses into TLAS instances; like `lightViewProj()`, it reads scene
-  state, not RT resources. `writeRtDescriptors()` stays as a 4-line
+  state, not RT resources. `writeRtDescriptors()` stays as a one-call
   forwarder that adds `ibl_`'s cubemaps.
 
 Verification added three RT runs to the scripted suite: GI on, the RT

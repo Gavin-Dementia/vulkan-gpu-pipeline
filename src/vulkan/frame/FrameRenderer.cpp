@@ -1282,7 +1282,7 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     // oldLayout UNDEFINED: every pixel is overwritten, old contents can go.
     // Each image gets its transitions only on frames that actually write
     // it. Phase 26 - on GI-only frames (RT shadows and RT Debug both off)
-    // rtImage_ is left alone: transitioning it from UNDEFINED there would
+    // the RT image is left alone: transitioning it from UNDEFINED there would
     // discard its contents with nothing rewriting them, so ticking "RT
     // Debug" mid-GI would show one frame of garbage. Likewise the GI image
     // is only transitioned on frames that trace GI; otherwise it stays

@@ -258,7 +258,8 @@ public:
     // their availability (ready(), shadowsAvailable(), giAvailable()) -
     // see RayTracingResources.h (split step 4, docs/TECHNICAL_NOTES.md
     // §51). Without RT, only the two output images exist.
-    RayTracingResources&   rt()                { return rt_; }
+    RayTracingResources&       rt()             { return rt_; }
+    const RayTracingResources& rt() const       { return rt_; }
 
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to culling_.objectBuffer() (so RT matches

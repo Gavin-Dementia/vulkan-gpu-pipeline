@@ -9,7 +9,8 @@
 // and written by FrameRenderer's passes and ImGui panel. Capabilities
 // (rt().ready(), rt().shadowsAvailable(), rt().giAvailable() - see
 // RayTracingResources) and anything that needs mesh data
-// (resetLod2ScreenSizeToMeshDefault()) stay with VulkanContext. Every setter keeps the clamp/invariant it had there.
+// (resetLod2ScreenSizeToMeshDefault()) stay with VulkanContext. Every
+// setter keeps the clamp/invariant it had there.
 class RenderSettings
 {
 public:

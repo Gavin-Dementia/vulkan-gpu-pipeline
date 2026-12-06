@@ -1388,14 +1388,16 @@ Write timestamp 1 (BOTTOM_OF_PIPE) — closes the Culling interval
         │
 Memory Barrier (SHADER_WRITE → VERTEX_ATTRIBUTE_READ | INDIRECT_COMMAND_READ)
         │
-if rt().ready() && (rtDebugEnabled() || rtShadowsActive()):
-   recordRayTracingPass() (Phase 24/25) —
+if rt().ready() && (rtDebugEnabled() || rtShadowsActive() || rtGiActive()):
+   recordRayTracingPass() (Phase 24/25/26) —
    VulkanTlas::recordBuild(slot, buildRtInstances()) → barrier
    (AS_BUILD write → RAY_TRACING_SHADER read) → RT image UNDEFINED →
    GENERAL → RayTracingPass: bind RT pipeline (shadow pipeline if RT
    shadows are active, else RT Debug) + slot's set, push {invView,
    invProj[, lightDir]}, vkCmdTraceRaysKHR → RT image → SHADER_READ_ONLY
-   (dst FRAGMENT_SHADER: GeometryPass's sceneShadow() reads it)
+   (dst FRAGMENT_SHADER: GeometryPass's sceneShadow() reads it).
+   Phase 26 - with RT GI active, the GI pipeline also traces into the
+   GI image (same transitions; sceneIrradiance() reads it)
         │
 Write timestamp 2 (BOTTOM_OF_PIPE) — closes the Ray Tracing interval
         │

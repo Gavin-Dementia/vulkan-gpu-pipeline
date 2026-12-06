@@ -1,11 +1,14 @@
 #include "vulkan/context/RayTracingResources.h"
 #include <iostream>
 
-// Moved from VulkanContext (split step 3/4 - see docs/TECHNICAL_NOTES.md
+// Moved from VulkanContext (split step 4 - see docs/TECHNICAL_NOTES.md
 // section 51): initEnvironment()'s / resizeSceneTarget()'s image
 // creation, initSceneData()'s BLAS builds and RT setup,
-// writeRtDescriptors() and cleanup()'s RT sequence. Statements and order
+// writeRtDescriptors() and cleanup()'s RT sequence. Statements
 // unchanged; only member names and the IBL inputs became parameters.
+// Vulkan object create order is unchanged too: the TLAS is now created
+// after the caller's CPU-side geometry-table fill instead of before it,
+// and no Vulkan object is created in between.
 
 void RayTracingResources::createImages(const VulkanDevice& device, VkCommandPool pool, VkQueue queue,
                                        uint32_t width, uint32_t height)
