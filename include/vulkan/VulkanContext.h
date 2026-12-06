@@ -261,6 +261,21 @@ public:
     RayTracingResources&       rt()             { return rt_; }
     const RayTracingResources& rt() const       { return rt_; }
 
+    // Phase 25 - RT shadows requested and available this frame. Drives
+    // the RT pass's pipeline choice, SceneData.shadowParams.w and the
+    // Lighting / RT Debug panels (FrameRenderer and DebugPanels both read
+    // it, hence here rather than in either).
+    bool rtShadowsActive() const
+    {
+        return rt_.shadowsAvailable() && settings_.rtShadowsEnabled();
+    }
+    // Phase 26 - RT GI requested and available this frame. Drives the GI
+    // trace in RayTracingPass and SceneData.lightDirection.w.
+    bool rtGiActive() const
+    {
+        return rt_.giAvailable() && settings_.rtGiEnabled();
+    }
+
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to culling_.objectBuffer() (so RT matches
     // raster): every grid instance uses LOD0's BLAS with transform

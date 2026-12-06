@@ -137,6 +137,7 @@ set(CORE_SRC
 
 set(UI_SRC
     src/ui/ImGuiLayer.cpp
+    src/ui/DebugPanels.cpp
 )
 
 # =========================================================
