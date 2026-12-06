@@ -1329,8 +1329,7 @@ Mixed Materials + Grid Alpha < 1 + active-projectile combination, since
 that's the exact case the bug affected and the one least likely to have
 been re-tested by chance.
 
-5. **`VulkanContext` split - steps 1-2 done (2026-12-06), steps 3-4
-   planned.** A code-graph
+5. **`VulkanContext` split - done (steps 1-5, 2026-12-06).** A code-graph
    analysis (`docs/TECHNICAL_NOTES.md` §51) showed `VulkanContext`
    holding both Vulkan resource ownership and ~25 UI-tunable render
    settings, scene-simulation state, and frame stats that only
@@ -1360,7 +1359,12 @@ been re-tested by chance.
      `buildRtInstances()` stays in `VulkanContext`. 0 validation lines
      incl. RT GI resize and `-DisableRt`, 0 px A/B incl. the RT Debug
      view, see TECHNICAL_NOTES §51.
-   - [ ] ImGui panel out of `FrameRenderer::init()`
+   - [x] (5) ImGui panel out of `FrameRenderer::init()`: `DebugPanels`
+     (`ui/`, owned by `FrameRenderer`) draws the dock layout and the 5
+     debug windows and owns their ImGui textures and the Viewport resize
+     request; `rtShadowsActive()`/`rtGiActive()` moved to
+     `VulkanContext`. 0 validation lines, 0 px A/B (viewport and panels),
+     see TECHNICAL_NOTES §51.
 
 **Disputed item still pending:** `visibleInstanceBufferSpecial`/
 `indirectDrawBufferSpecial`'s always-on worst-case allocation - not yet

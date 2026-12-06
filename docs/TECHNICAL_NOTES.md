@@ -2409,7 +2409,9 @@ has *already* recorded draws this frame against the current
 recreating those objects right then would invalidate a command buffer
 still mid-recording (or already fully recorded, about to be submitted).
 So `ImGuiPass` only detects the size mismatch and *queues* it
-(`FrameRenderer::resizePending_`/`pendingWidth_`/`pendingHeight_`);
+(`FrameRenderer::resizePending_`/`pendingWidth_`/`pendingHeight_`; since
+§51 step 5 these, `sceneViewportSet_` and the re-registration below live
+in `DebugPanels`);
 `drawFrame()` applies it at the very top of the *next* call, before
 touching any per-frame-slot state — the one point in the frame loop
 where nothing has been recorded yet.
@@ -3943,7 +3945,7 @@ What deliberately stayed in `VulkanContext`:
 - `rtReady()`/`rtShadowsAvailable()`/`rtGiAvailable()`: capabilities,
   not settings. `FrameRenderer::rtShadowsActive()`/`rtGiActive()` now
   combine a capability from `VulkanContext` with a toggle from
-  `settings()`.
+  `settings()` (moved to `VulkanContext` itself in step 5).
 - `resetLod2ScreenSizeToMeshDefault()` and `groundPlane()`: they need
   mesh triangle counts / own GPU geometry.
 - Collision radius, restitution, the deltaTime clamp and spin: these
@@ -4064,6 +4066,33 @@ and by eye. Result: 9/9 runs with 0 validation lines (including
 `-DisableRt`), 0 px for every pixel-stable shot including the RT Debug
 panel, the same `[RT] BLAS built: 968 / 289 / 76` line, and the
 unchanged sim self-test checksum.
+
+**Step 5 done (2026-12-06): ImGui debug panels.** The ~370-line panel
+body (dock layout and the Viewport / GPU Culling Stats / Lighting /
+Shadow Map / RT Debug windows) moved out of `FrameRenderer::init()`'s
+`ImGuiPass` lambda into `DebugPanels` (`ui/DebugPanels`), owned by
+`FrameRenderer` as `panels_`, together with the four ImGui texture IDs
+and the Viewport's queued resize request. The body moved verbatim
+(dedented); `ImGuiPass` is now `beginFrame()`, `panels_.draw(stats_)`,
+`render(cmd)`. Two details:
+- **Resize handshake.** `drawFrame()` asks `takeResizeRequest()`, calls
+  `resizeSceneTarget()`, then `onSceneTargetResized()` re-registers the
+  scene, RT and GI textures and clears the request: the same order as
+  before.
+- **`rtShadowsActive()`/`rtGiActive()` moved to `VulkanContext`.** The
+  frame passes and the panels both need them, and they only combine
+  `rt()` capability with a `settings()` toggle. The panels still call
+  them (not a cached value) right after the combos, so a combo change
+  shows its sub-controls in the same frame.
+
+`DebugPanels` is the UI, not a `VulkanContext` resource, so it lives in
+`ui/` next to `ImGuiLayer` (the backend). Verification: the same 9 runs,
+0 validation lines; 0 px on every pixel-stable viewport; in the full
+window the panels are identical too, apart from the GPU timing digits
+(which differ between any two runs) and the window frame. This closes
+the split: `VulkanContext` now owns the core Vulkan objects, the scene
+targets and their pipelines, plus the six sub-objects `settings()`,
+`scene()`, `shadow()`, `ibl()`, `culling()`, `rt()`.
 
 **Caveat about the tool.** The AST graph resolves only the first link of
 a chained call: `context->camera().getViewMatrix()` produces an edge to
@@ -4242,8 +4271,9 @@ search.
   (2026-12-06): scene simulation moved to `SceneSimulation`. Step 3 done
   (2026-12-06): shadow map, IBL and culling resources moved to
   `ShadowResources`/`IblResources`/`CullingResources`. Step 4 done
-  (2026-12-06): ray tracing moved to `RayTracingResources`. Still open:
-  moving the ImGui panel out of `FrameRenderer::init()`.
+  (2026-12-06): ray tracing moved to `RayTracingResources`. Step 5 done
+  (2026-12-06): the ImGui panel moved out of `FrameRenderer::init()`
+  into `DebugPanels`. The split is complete.
 
 ---
 

@@ -85,7 +85,9 @@ Application                     — input polling, deltaTime, world-sim tick
                                       sliders + shadow map debug preview,
                                       all docked beside the Viewport rather
                                       than overlapping it (see "Dockable
-                                      viewport" below)
+                                      viewport" below); the windows are
+                                      drawn by DebugPanels (ui/, §51
+                                      step 5)
 ```
 
 > The 3-LOD fan-out (one `{visible-instance, indirect draw}` pair per
@@ -173,7 +175,8 @@ settings select (the RT capability checks are `rt().ready()`,
 counts). Per-frame readback stats (LOD/cluster visible counts, GPU
 timing) are not here at all: they are a `FrameStats` member of
 `FrameRenderer` (`include/vulkan/frame/FrameStats.h`), written by
-`readbackFrameStats()` and read by its ImGui panel.
+`readbackFrameStats()` and read by `DebugPanels::draw()` (the ImGui
+debug windows, `ui/DebugPanels`, split step 5).
 
 **Scene simulation (split step 2).** The CPU simulation — the grid's
 rest formation, live positions and blast velocities, the shared spin,
@@ -349,8 +352,9 @@ those flat values:
   the PNG file contents changed.
 
 Tunable at runtime via an ImGui "Lighting" window (direction/color/
-intensity/shadow-bias sliders) — `FrameRenderer`'s `ImGuiPass` lambda
-mutates `context->settings()` (`RenderSettings`) directly.
+intensity/shadow-bias sliders) — `DebugPanels::draw()` (called from
+`FrameRenderer`'s `ImGuiPass`) mutates `context->settings()`
+(`RenderSettings`) directly.
 
 ### Image-Based Lighting (Milestones 1-3: cubemap infra + procedural sky + diffuse irradiance + specular prefilter/BRDF LUT)
 
@@ -592,7 +596,8 @@ static `VkViewport` split, why not Qt) behind the approach below.
   `sceneRenderPass_`/`sceneColorTarget_.extent()` instead of the
   swapchain's `renderPass_`/extent — same shaders/descriptor layout, both
   extents happen to already be `1280×720`.
-- `ImGuiPass` calls `ImGui::DockSpaceOverViewport()` plus a one-time
+- `ImGuiPass` (since split step 5: `DebugPanels::draw()`) calls
+  `ImGui::DockSpaceOverViewport()` plus a one-time
   `DockBuilder*` layout (Viewport centered, the 3 debug windows docked as
   a tabbed group on the right) so the first run already shows the
   intended layout. The scene color target is registered with
@@ -629,13 +634,15 @@ no debounce).
   `sceneColorTarget().extent()`. The screen-space LOD threshold's
   projection scale (`Tunable LOD thresholds` above) picked up the same
   fix, since it also read the target's height.
-- `FrameRenderer` detects a size mismatch in `ImGuiPass` (comparing
-  `ImGui::GetContentRegionAvail()` against the current extent) and
-  queues it (`resizePending_`/`pendingWidth_`/`pendingHeight_`);
-  `drawFrame()` applies it at the very top of the next call, before any
-  per-frame-slot state is touched, then re-registers `sceneViewportSet_`
-  (`ImGui_ImplVulkan_RemoveTexture`/`AddTexture`) against the new
-  `VkImageView`.
+- `DebugPanels::draw()` (run by `ImGuiPass`) detects a size mismatch
+  in the "Viewport" window (comparing `ImGui::GetContentRegionAvail()`
+  against the current extent) and queues it (`resizePending_`/
+  `pendingWidth_`/`pendingHeight_`); `FrameRenderer::drawFrame()` polls
+  `takeResizeRequest()` at the very top of the next call, before any
+  per-frame-slot state is touched, calls `resizeSceneTarget()`, then
+  `DebugPanels::onSceneTargetResized()` re-registers `sceneViewportSet_`
+  (and the RT/GI debug textures) with `ImGui_ImplVulkan_RemoveTexture`/
+  `AddTexture` against the new `VkImageView`s and clears the request.
 
 ### Live-resized window / swapchain (Phase 17)
 
@@ -691,8 +698,17 @@ the full design (the fence-reset-ordering fix in particular).
 
 ### FrameRenderer
 
-Owns per-frame synchronization (fence/semaphore pairs, double-buffered)
-and the `FrameGraph` instance. `drawFrame()`:
+Owns per-frame synchronization (fence/semaphore pairs, double-buffered),
+the `FrameGraph` instance, `FrameStats` and `DebugPanels` (`panels_`).
+`DebugPanels` (`include/ui/DebugPanels.h`, VulkanContext split step 5,
+`TECHNICAL_NOTES.md` §51) is the ImGui debug UI: the default dock
+layout, the Viewport / GPU Culling Stats / Lighting / Shadow Map / RT
+Debug windows, their ImGui texture IDs and the Viewport's queued resize.
+`ImGuiPass` only brackets it: `imguiLayer().beginFrame()`,
+`panels_.draw(stats_)`, `imguiLayer().render(cmd)` (`ImGuiLayer` stays
+the backend). `rtShadowsActive()`/`rtGiActive()` (RT capability AND the
+user toggle) live on `VulkanContext`, since both the passes and the
+panels read them. `drawFrame()`:
 
 0. Checks for a needed swapchain resize (window drag or a suboptimal/
    out-of-date flag from the previous frame's acquire/present — see
@@ -1463,7 +1479,7 @@ Image Memory Barrier (COLOR_ATTACHMENT_OUTPUT write → FRAGMENT_SHADER read)
 Begin Swapchain Render Pass (renderPass_/framebuffer_ - UI only, no 3D
    geometry draws here anymore)
         │
-UI: ImGuiPass — FrameRenderer::recordUIPass() — DockSpaceOverViewport +
+UI: ImGuiPass — FrameRenderer::recordUIPass() → DebugPanels::draw() — DockSpaceOverViewport +
    dockable "Viewport" window (ImGui::Image samples sceneColorTarget_) +
    stats overlay + live lighting/shadow sliders + shadow map debug
    preview + Transparency section (Grid Alpha / Refraction+IOR / Mixed

@@ -91,7 +91,7 @@ vulkan-gpu-pipeline/
 ├── assets/                    OBJ meshes, textures
 ├── include/
 │   ├── core/                  Application, Camera, Projectile, SceneSimulation
-│   ├── ui/                    ImGuiLayer
+│   ├── ui/                    ImGuiLayer (ImGui backend), DebugPanels (debug windows)
 │   └── vulkan/
 │       ├── buffer/            VulkanBuffer, VertexBuffer, IndexBuffer,
 │       │                      UniformBuffer, IndirectDrawBuffer
