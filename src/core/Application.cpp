@@ -33,23 +33,23 @@ void Application::runSimSelfTest()
     constexpr int   kSteps = 240;
     constexpr float kDt    = 1.0f / 60.0f;
 
-    context->projectile().launch(glm::vec3(0.0f, 0.0f, 25.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+    context->scene().projectile().launch(glm::vec3(0.0f, 0.0f, 25.0f), glm::vec3(0.0f, 0.0f, -1.0f));
 
     // The projectile's lifetime (5 s) is longer than the run (4 s), so
     // going inactive inside the run can only mean it hit the grid.
     bool hit = false;
     for (int i = 0; i < kSteps; i++)
     {
-        context->projectile().update(kDt);
+        context->scene().projectile().update(kDt);
         context->updateInstanceSimulation(kDt);
-        context->updateSpin(kDt);
-        if (!context->projectile().isActive())
+        context->scene().updateSpin(kDt);
+        if (!context->scene().projectile().isActive())
             hit = true;
     }
 
     char hex[17];
     std::snprintf(hex, sizeof(hex), "%016llx",
-                  static_cast<unsigned long long>(context->simulationChecksum()));
+                  static_cast<unsigned long long>(context->scene().checksum()));
     std::cout << "[SimSelfTest] steps=" << kSteps << " hit=" << (hit ? 1 : 0)
               << " checksum=0x" << hex << std::endl;
 }
@@ -135,8 +135,8 @@ void Application::mainLoop()
         // (Camera::processInput, Projectile::update,
         // updateInstanceSimulation, updateSpin) - the single
         // authoritative clamp point, not re-clamped by each consumer.
-        if (context->clampDeltaTimeEnabled())
-            deltaTime = std::min(deltaTime, context->maxDeltaTime());
+        if (context->scene().clampDeltaTimeEnabled())
+            deltaTime = std::min(deltaTime, context->scene().maxDeltaTime());
 
         context->camera().processInput(context->window(), deltaTime);
 
@@ -174,7 +174,7 @@ void Application::mainLoop()
             {
                 glm::vec3 origin = context->camera().position()
                                 + context->camera().getForward() * 1.5f;
-                context->projectile().launch(origin, context->camera().getForward());
+                context->scene().projectile().launch(origin, context->camera().getForward());
             }// cursor visible: UI-adjustment mode, don't fire projectiles
 
         }
@@ -184,18 +184,18 @@ void Application::mainLoop()
         // the same way as the click trigger above.
         bool rPressed = glfwGetKey(context->window(), GLFW_KEY_R) == GLFW_PRESS;
         if (rPressed && !prevRPressed_ && !ImGui::GetIO().WantCaptureKeyboard)
-            context->resetInstanceFormation();
+            context->scene().resetInstanceFormation();
         prevRPressed_ = rPressed;
 
         // T pauses/resumes the grid's shared spin.
         bool tPressed = glfwGetKey(context->window(), GLFW_KEY_T) == GLFW_PRESS;
         if (tPressed && !prevTPressed_ && !ImGui::GetIO().WantCaptureKeyboard)
-            context->toggleSpinPaused();
+            context->scene().toggleSpinPaused();
         prevTPressed_ = tPressed;
 
-        context->projectile().update(deltaTime);
+        context->scene().projectile().update(deltaTime);
         context->updateInstanceSimulation(deltaTime);
-        context->updateSpin(deltaTime);
+        context->scene().updateSpin(deltaTime);
 
         if (glfwWindowShouldClose(context->window()) ||
             glfwGetKey(context->window(), GLFW_KEY_ESCAPE) == GLFW_PRESS)

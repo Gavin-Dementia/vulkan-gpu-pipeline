@@ -22,7 +22,7 @@ void VulkanContext::init(GLFWwindow* window)
     // pixel-exact before/after comparisons. Same as pressing the pause
     // key immediately; unset = normal startup.
     if (const char* v = std::getenv("RENDERER_START_PAUSED"); v && std::strcmp(v, "1") == 0)
-        spinPaused_ = true;
+        scene_.setSpinPaused(true);
 
     initCore();
     initSceneData();
@@ -910,10 +910,8 @@ void VulkanContext::initSceneData()
         if (i == 0)
         {
             boundingSphereRadius_ = mesh.boundingRadius;
-            // Collision volume starts equal to the render/culling bounds
-            // (a sensible, mesh-derived default) but is a separate value -
-            // see the accessor comment in VulkanContext.h.
-            collisionRadius_ = boundingSphereRadius_;
+            // (SceneSimulation::init() below seeds the collision radius
+            // from this value.)
         }
 
         // Mesh-detail-derived LOD2 threshold (see docs/TECHNICAL_NOTES.md
@@ -1044,8 +1042,14 @@ void VulkanContext::initSceneData()
         instances[idx++].position = glm::vec4(pos, 1.0f);
     }
 
-    // Cache instance world positions for object buffer setup
-    cachedInstances_ = std::move(instances);
+    // Hand the rest formation to the CPU simulation (SceneSimulation
+    // keeps it for resetInstanceFormation() and starts the live positions
+    // from it); initCullingResources() fills the initial object buffer
+    // from scene_.positions().
+    std::vector<glm::vec3> restPositions(OBJECT_COUNT);
+    for (uint32_t i = 0; i < OBJECT_COUNT; i++)
+        restPositions[i] = glm::vec3(instances[i].position);
+    scene_.init(restPositions, boundingSphereRadius_);
 
     // Single-entry instance buffer for the mouse-fired projectile - the
     // graphics pipeline's vertex input layout always expects something
@@ -1077,7 +1081,7 @@ void VulkanContext::initCullingResources()
     for (uint32_t i = 0; i < OBJECT_COUNT; i++)
     {
         objects[i].boundingSphere = glm::vec4(
-            glm::vec3(cachedInstances_[i].position),
+            scene_.positions()[i],
             boundingSphereRadius_
         );
         objects[i].materialFlags = glm::vec4(
@@ -1240,13 +1244,6 @@ void VulkanContext::initCullingResources()
     sortPipeline_.create(
         device_.get(), computeDescriptor_.layout(),
         "shaders/compiled/sortInstances.comp.spv");
-
-    // cachedInstances_ is kept alive as the permanent rest formation
-    // (used by resetInstanceFormation()) instead of being freed here.
-    instanceCurrentPositions_.resize(OBJECT_COUNT);
-    instanceVelocities_.assign(OBJECT_COUNT, glm::vec3(0.0f));
-    for (uint32_t i = 0; i < OBJECT_COUNT; i++)
-        instanceCurrentPositions_[i] = glm::vec3(cachedInstances_[i].position);
 }
 
 // =========================================================
@@ -1285,19 +1282,19 @@ std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances(
     std::vector<VkAccelerationStructureInstanceKHR> out;
     out.reserve(OBJECT_COUNT + 2);
 
-    const glm::mat4 spin = glm::rotate(glm::mat4(1.0f), spinAngle_, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 spin = glm::rotate(glm::mat4(1.0f), scene_.spinAngle(), glm::vec3(0.0f, 1.0f, 0.0f));
 
     for (uint32_t i = 0; i < OBJECT_COUNT; i++)
     {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), instanceCurrentPositions_[i]) * spin;
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), scene_.positions()[i]) * spin;
         out.push_back(makeRtInstance(m, i | (0u << 16), blas_[0].address()));
     }
 
     // Projectile: identity model matrix + its position (see
     // FrameRenderer's projUbo.model / projectileInstanceBuffer_).
-    if (projectile_.isActive())
+    if (scene_.projectile().isActive())
     {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), projectile_.position());
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), scene_.projectile().position());
         out.push_back(makeRtInstance(m, OBJECT_COUNT | (2u << 16), blas_[2].address()));
     }
 
@@ -1314,138 +1311,7 @@ std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances(
 
 void VulkanContext::updateInstanceSimulation(float deltaTime)
 {
-    constexpr float kDampingPerSecond = 0.05f;   // fraction of velocity retained after 1 full second
-    constexpr float kProjectileRadius = 0.3f;
-    constexpr float kBlastRadius      = 6.0f;
-    constexpr float kImpulseStrength  = 8.0f;
-
-    float dampingFactor = std::pow(kDampingPerSecond, deltaTime);   // framerate-independent decay
-
-    for (uint32_t i = 0; i < OBJECT_COUNT; i++)
-    {
-        instanceCurrentPositions_[i] += instanceVelocities_[i] * deltaTime;
-        instanceVelocities_[i] *= dampingFactor;
-    }
-
-    if (projectile_.isActive())
-    {
-        // Swept (segment-vs-sphere), not a single end-of-frame point check
-        // (see docs/TECHNICAL_NOTES.md §41) - tests the whole path the
-        // projectile moved this frame, [previousPosition(), position()],
-        // against every instance's collision sphere, instead of only where
-        // it ended up. A large enough deltaTime/speed could otherwise let
-        // it move further in one frame than the hit radius, skipping clean
-        // over an instance without the old point check ever registering
-        // inside it.
-        glm::vec3 segStart = projectile_.previousPosition();
-        glm::vec3 segEnd   = projectile_.position();
-        glm::vec3 segDir   = segEnd - segStart;
-        float segLenSq = glm::dot(segDir, segDir);
-        float hitDist = collisionRadius_ + kProjectileRadius;   // collision volume, not the render/culling radius
-
-        // Find the *earliest* hit along the segment, not just the first
-        // instance index that happens to overlap it - with a long enough
-        // sweep, more than one instance can be within hitDist of the path,
-        // and the projectile should stop at whichever it actually reaches
-        // first, not an arbitrary later one.
-        bool  hasHit = false;
-        float bestT  = 2.0f;   // sentinel above the [0,1] clamp range below
-
-        for (uint32_t i = 0; i < OBJECT_COUNT; i++)
-        {
-            glm::vec3 toInstance = instanceCurrentPositions_[i] - segStart;
-            float t = segLenSq > 1e-8f
-                ? glm::clamp(glm::dot(toInstance, segDir) / segLenSq, 0.0f, 1.0f)
-                : 0.0f;
-            glm::vec3 closest = segStart + segDir * t;
-            if (glm::length(instanceCurrentPositions_[i] - closest) < hitDist && t < bestT)
-            {
-                hasHit = true;
-                bestT  = t;
-            }
-        }
-
-        if (hasHit)
-        {
-            // Blast: radial push falling off with distance from the actual
-            // impact point along the sweep (not wherever the projectile
-            // ended up this frame, which can be well past it for a fast-
-            // moving/large-deltaTime frame), applied to every instance
-            // within range - not just the one instance that was touched.
-            glm::vec3 impactPoint = segStart + segDir * bestT;
-            for (uint32_t j = 0; j < OBJECT_COUNT; j++)
-            {
-                glm::vec3 offset = instanceCurrentPositions_[j] - impactPoint;
-                float dist = glm::length(offset);
-                if (dist < kBlastRadius)
-                {
-                    glm::vec3 dir = (dist > 0.001f) ? (offset / dist) : glm::vec3(0.0f, 1.0f, 0.0f);
-                    float falloff = 1.0f - (dist / kBlastRadius);
-                    instanceVelocities_[j] += dir * kImpulseStrength * falloff;
-                }
-            }
-            projectile_.stop();
-        }
-    }
-
-    // Mutual collision: resolve overlaps between instances themselves,
-    // not just projectile-vs-instance. Without this, scattered instances
-    // that drift close to each other (or to still-resting neighbors -
-    // grid spacing is only 3.0 against a ~1.49 bounding radius, so
-    // resting instances already sit just 0.03 units apart at closest)
-    // visibly clip through each other once their blast velocity settles.
-    //
-    // Hybrid response (§30): a velocity impulse (equal-mass, restitution-
-    // scaled, along the contact normal) handles the visible "bounce apart"
-    // motion, applied only while a pair is actually approaching
-    // (velAlongNormal < 0) - a separating or already-resting pair gets no
-    // impulse, since an impulse can't push apart two objects with ~zero
-    // relative velocity. That's exactly the case the positional-pushout
-    // step below still exists for: it's now a much lighter safety net
-    // (10% of the gap per side, not the pre-impulse 30%) whose only job is
-    // guaranteeing eventual separation for resting overlap, not doing the
-    // primary separating - the impulse does that dynamically now.
-    // Deliberately tuned loose either way, not a strict non-overlap
-    // constraint: minSeparation (1.5x radius, not the geometrically "just
-    // touching" 2x) tolerates some visual overlap for a denser scatter
-    // look. Both steps run every frame (not just on impact) in the same
-    // O(n^2) unique-pair pass, so partial correction converges over a few
-    // frames rather than needing a one-shot solver - same "converges over
-    // frames" reasoning §21 already established, just with the dynamic
-    // part now handled by momentum instead of a bigger position snap.
-    {
-        float minSeparation = 1.5f * boundingSphereRadius_;
-        constexpr float kPositionalCorrectionFactor = 0.1f;   // was 0.3f pre-impulse
-        for (uint32_t i = 0; i < OBJECT_COUNT; i++)
-        {
-            for (uint32_t j = i + 1; j < OBJECT_COUNT; j++)
-            {
-                glm::vec3 delta = instanceCurrentPositions_[j] - instanceCurrentPositions_[i];
-                float dist = glm::length(delta);
-                if (dist < minSeparation)
-                {
-                    glm::vec3 n = (dist > 0.001f) ? (delta / dist) : glm::vec3(0.0f, 1.0f, 0.0f);
-
-                    // Equal-mass impulse (every grid instance shares
-                    // boundingSphereRadius_, so mass is implicitly 1:1):
-                    // -(1+e)*velAlongNormal/2 along the normal, only when
-                    // approaching.
-                    glm::vec3 relVel = instanceVelocities_[j] - instanceVelocities_[i];
-                    float velAlongNormal = glm::dot(relVel, n);
-                    if (velAlongNormal < 0.0f)
-                    {
-                        glm::vec3 impulse = -(1.0f + restitution_) * velAlongNormal * 0.5f * n;
-                        instanceVelocities_[i] -= impulse;
-                        instanceVelocities_[j] += impulse;
-                    }
-
-                    float overlap = minSeparation - dist;
-                    instanceCurrentPositions_[i] -= n * (overlap * kPositionalCorrectionFactor);
-                    instanceCurrentPositions_[j] += n * (overlap * kPositionalCorrectionFactor);
-                }
-            }
-        }
-    }
+    scene_.update(deltaTime);
 
     // Re-upload the (possibly changed) positions - cheap, persistently
     // mapped memcpy (see the VulkanBuffer persistent-mapping commit).
@@ -1457,7 +1323,7 @@ void VulkanContext::updateInstanceSimulation(float deltaTime)
     std::vector<ComputeObjectData> objects(OBJECT_COUNT);
     for (uint32_t i = 0; i < OBJECT_COUNT; i++)
     {
-        objects[i].boundingSphere = glm::vec4(instanceCurrentPositions_[i], boundingSphereRadius_);
+        objects[i].boundingSphere = glm::vec4(scene_.positions()[i], boundingSphereRadius_);
         objects[i].materialFlags = glm::vec4(
             (settings_.mixedMaterialsEnabled() && (i % settings_.materialStride() == 0)) ? 1.0f : 0.0f,
             0.0f, 0.0f, 0.0f
@@ -1482,7 +1348,7 @@ void VulkanContext::updateInstanceSimulation(float deltaTime)
         for (uint32_t i = 0; i < OBJECT_COUNT; i++)
         {
             uint32_t c = clusterIndexForInstance(i);
-            clusterCenterSum[c] += instanceCurrentPositions_[i];
+            clusterCenterSum[c] += scene_.positions()[i];
             clusterMemberCount[c]++;
         }
 
@@ -1497,7 +1363,7 @@ void VulkanContext::updateInstanceSimulation(float deltaTime)
         {
             uint32_t c = clusterIndexForInstance(i);
             glm::vec3 center = glm::vec3(clusters[c]);
-            float reach = glm::length(instanceCurrentPositions_[i] - center) + boundingSphereRadius_;
+            float reach = glm::length(scene_.positions()[i] - center) + boundingSphereRadius_;
             clusters[c].w = std::max(clusters[c].w, reach);
         }
 
@@ -1517,34 +1383,6 @@ uint32_t VulkanContext::clusterIndexForInstance(uint32_t idx)
          + (z / CLUSTER_DIM);
 }
 
-uint64_t VulkanContext::simulationChecksum() const
-{
-    uint64_t h = 0xcbf29ce484222325ull;
-    auto mix = [&h](const void* data, size_t size)
-    {
-        const unsigned char* p = static_cast<const unsigned char*>(data);
-        for (size_t i = 0; i < size; i++)
-        {
-            h ^= p[i];
-            h *= 0x100000001b3ull;
-        }
-    };
-    mix(instanceCurrentPositions_.data(), instanceCurrentPositions_.size() * sizeof(glm::vec3));
-    mix(instanceVelocities_.data(), instanceVelocities_.size() * sizeof(glm::vec3));
-    mix(&spinAngle_, sizeof(spinAngle_));
-    unsigned char active = projectile_.isActive() ? 1 : 0;
-    mix(&active, 1);
-    glm::vec3 projPos = projectile_.position();
-    mix(&projPos, sizeof(projPos));
-    return h;
-}
-
-void VulkanContext::resetInstanceFormation()
-{
-    for (uint32_t i = 0; i < OBJECT_COUNT; i++)
-        instanceCurrentPositions_[i] = glm::vec3(cachedInstances_[i].position);
-    std::fill(instanceVelocities_.begin(), instanceVelocities_.end(), glm::vec3(0.0f));
-}
 
 glm::mat4 VulkanContext::lightViewProj() const
 {
@@ -1571,7 +1409,7 @@ glm::mat4 VulkanContext::lightViewProj() const
     constexpr float kMinSceneRadius = 24.0f;
 
     float maxDist = 0.0f;
-    for (const auto& p : instanceCurrentPositions_)
+    for (const auto& p : scene_.positions())
         maxDist = std::max(maxDist, glm::length(p));
 
     float sceneRadius = std::max(kMinSceneRadius, maxDist + boundingSphereRadius_);

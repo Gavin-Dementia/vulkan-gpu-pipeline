@@ -4,7 +4,7 @@
 #include <glm/glm.hpp>
 #include <vector>
 #include "core/Camera.h"
-#include "core/Projectile.h"
+#include "core/SceneSimulation.h"
 #include "ui/ImGuiLayer.h"
 
 #include "vulkan/buffer/VertexBuffer.h"
@@ -80,7 +80,6 @@ public:
 
     GLFWwindow* window()     { return window_; }
     Camera&     camera()     { return camera_; }
-    Projectile& projectile() { return projectile_; }
     ImGuiLayer& imguiLayer() { return imguiLayer_; }
 
     VulkanDevice&          device()            { return device_; }
@@ -149,7 +148,7 @@ public:
     IBLDescriptor&           iblDescriptor()       { return iblDescriptor_; }
 
     // Hierarchical culling's per-frame cluster bounding spheres (CPU-
-    // aggregated from instanceCurrentPositions_ in updateInstanceSimulation(),
+    // aggregated from scene().positions() in updateInstanceSimulation(),
     // same "recompute + reupload every frame" discipline objectBuffer_
     // already uses) and the coarse pass's two output flag buffers.
     VulkanBuffer&          clusterBuffer()             { return clusterBuffer_; }
@@ -287,13 +286,20 @@ public:
     // on/off toggle and albedo are in RenderSettings.
     GroundPlane& groundPlane() { return groundPlane_; }
 
-    // Grid collision + scatter (Phase 7 milestone 2). Re-uploads
-    // objectBuffer_ every frame from CPU-simulated positions - no compute
+    // Grid collision + scatter (Phase 7 milestone 2). Runs the CPU
+    // simulation (scene_.update()), then re-uploads objectBuffer_ and
+    // clusterBuffer_ every frame from the simulated positions - no compute
     // shader or descriptor changes needed, since culling.comp already
     // treats whatever is in objectBuffer_ at dispatch time as ground
     // truth for both visibility and render position.
     void updateInstanceSimulation(float deltaTime);
-    void resetInstanceFormation();
+
+    // CPU scene simulation (instances, spin, collision parameters,
+    // deltaTime clamp, projectile) - see SceneSimulation.h and
+    // docs/TECHNICAL_NOTES.md §51. No Vulkan; the GPU uploads of its
+    // state stay here (updateInstanceSimulation(), buildRtInstances()).
+    SceneSimulation&       scene()       { return scene_; }
+    const SceneSimulation& scene() const { return scene_; }
 
     // Phase 24 - ray tracing. rtReady() is false whenever the GPU lacks RT
     // (or RENDERER_DISABLE_RT=1), in which case none of the RT objects
@@ -326,7 +332,7 @@ public:
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
     // raster): every grid instance uses LOD0's BLAS with transform
-    // translate(instanceCurrentPositions_[i]) * rotateY(spinAngle_) - the
+    // translate(scene_.positions()[i]) * rotateY(scene_.spinAngle()) - the
     // same thing triangle.vert computes as ubo.model * pos + instancePos.
     // instanceCustomIndex bits 0-15 = object index (grid index, or
     // OBJECT_COUNT for the projectile, appended while active with LOD2's
@@ -342,54 +348,6 @@ public:
     // relationship elsewhere (Phase 23 M3, docs/roadmap.md - see
     // GeometryPass's projectile-insertion-point math in FrameRenderer.cpp).
     float boundingSphereRadius() const { return boundingSphereRadius_; }
-
-    // Collision volume, independent of the render/culling bounding
-    // sphere (boundingSphereRadius_) - starts equal to it (a sensible,
-    // mesh-derived default) but can diverge, e.g. a more forgiving hit
-    // radius than the visual mesh. culling.comp is unaffected; only
-    // updateInstanceSimulation()'s hit test reads this.
-    float collisionRadius() const { return collisionRadius_; }
-    void  setCollisionRadius(float r) { collisionRadius_ = r; }
-
-    // Restitution (bounciness) for mutual instance-vs-instance collision
-    // response - 0 = fully inelastic (no bounce), 1 = fully elastic.
-    // Runtime-tunable via the "GPU Culling Stats" ImGui window, same
-    // "easier to find the right feel by eye than to compute" reasoning as
-    // settings().shadowBias()/lod1ScreenSize()/lod2ScreenSize(). Only used by
-    // updateInstanceSimulation()'s mutual-collision impulse (see
-    // TECHNICAL_NOTES.md §30); clamped since values outside [0,1] are
-    // physically meaningless.
-    float restitution() const { return restitution_; }
-    void  setRestitution(float e) { restitution_ = glm::clamp(e, 0.0f, 1.0f); }
-
-    // Interactive deltaTime clamp (see docs/TECHNICAL_NOTES.md §37) -
-    // off by default, preserving this project's original uncapped-
-    // deltaTime behavior. When enabled, Application::mainLoop() caps
-    // deltaTime at maxDeltaTime_ before any consumer (Camera::processInput,
-    // Projectile::update, updateInstanceSimulation, updateSpin) ever sees
-    // it - the single authoritative "prevent spiral of death" clamp
-    // point, same "a public setter clamps its own invariant" convention
-    // as setRestitution()/setLod1ScreenSize() above. Runtime-tunable via
-    // the "GPU Culling Stats" ImGui window, doubling as an interactive
-    // demonstration of §37's diagnosis - toggle it live at high
-    // restitution to see the difference a resize-triggered deltaTime
-    // spike makes with and without the clamp.
-    bool  clampDeltaTimeEnabled() const { return clampDeltaTimeEnabled_; }
-    void  setClampDeltaTimeEnabled(bool enabled) { clampDeltaTimeEnabled_ = enabled; }
-    float maxDeltaTime() const { return maxDeltaTime_; }
-    void  setMaxDeltaTime(float d) { maxDeltaTime_ = glm::clamp(d, 1.0f / 240.0f, 1.0f); }
-
-    // Manual pause/resume for the grid's shared spin - independent of
-    // the scatter system above, only affects the rotation model matrix.
-    float spinAngle() const { return spinAngle_; }
-    void updateSpin(float deltaTime) { if (!spinPaused_) spinAngle_ += deltaTime; }
-    void toggleSpinPaused() { spinPaused_ = !spinPaused_; }
-
-    // FNV-1a 64-bit hash of the whole simulation state (positions,
-    // velocities, spin angle, projectile active flag + position) - used
-    // by Application's RENDERER_SIM_SELFTEST run to prove a refactor of
-    // the simulation leaves its floating-point results bit-identical.
-    uint64_t simulationChecksum() const;
 
     LODMesh& lod(int level) { return lods_[level]; }
 
@@ -419,13 +377,6 @@ private:
     // and initSceneData()'s x/y/z generation loop order.
     static uint32_t clusterIndexForInstance(uint32_t idx);
 
-    // Grid's rest formation (7x7x7 grid positions computed in
-    // initSceneData()) - kept alive for the app's lifetime (not cleared
-    // after init) as the reference resetInstanceFormation() restores.
-    std::vector<InstanceData> cachedInstances_;
-    std::vector<glm::vec3>    instanceCurrentPositions_;  // live simulated position, size OBJECT_COUNT
-    std::vector<glm::vec3>    instanceVelocities_;        // per-instance blast velocity, size OBJECT_COUNT
-
     std::array<LODMesh, 3> lods_;
 
     // Phase 26 - writes both frame slots' RT descriptor sets (TLAS, RT
@@ -449,18 +400,10 @@ private:
     VulkanBuffer              rtGeometryTable_;
     bool                      rtReady_ = false;
     float boundingSphereRadius_ = 0.0f;   // computed from LOD0's mesh bounds, see initSceneData()
-    float collisionRadius_      = 0.0f;   // independent of boundingSphereRadius_, see accessor comment above
-    float restitution_          = 0.3f;   // mutual-collision bounciness, see accessor comment above
-
-    bool  clampDeltaTimeEnabled_ = false;      // off by default - see accessor comment above
-    float maxDeltaTime_          = 1.0f / 15.0f;   // standard real-time-loop "spiral of death" ceiling
-
-    float spinAngle_    = 0.0f;   // accumulated grid rotation angle, replaces raw glfwGetTime()
-    bool  spinPaused_   = false;
 
     GLFWwindow* window_ = nullptr;
     Camera camera_;
-    Projectile projectile_;
+    SceneSimulation scene_;   // see scene() above
     ImGuiLayer imguiLayer_;
 
     VulkanInstance        instance_;

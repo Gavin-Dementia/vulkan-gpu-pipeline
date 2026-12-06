@@ -311,7 +311,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             gridPc.lightViewProj = lightVP;
             gridPc.model = glm::rotate(
                 glm::mat4(1.0f),
-                context->spinAngle(),
+                context->scene().spinAngle(),
                 glm::vec3(0.0f, 1.0f, 0.0f)
             );
             vkCmdPushConstants(
@@ -334,7 +334,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 sizeof(DrawIndirectCommand)
             );
 
-            if (context->projectile().isActive())
+            if (context->scene().projectile().isActive())
             {
                 // Projectile: identity model, matching GeometryPass's projUbo.
                 ShadowPushConstants projPc{};
@@ -379,7 +379,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // current angle instead of snapping when resumed.
             ubo.model = glm::rotate(
                 glm::mat4(1.0f),
-                context->spinAngle(),
+                context->scene().spinAngle(),
                 glm::vec3(0.0f, 1.0f, 0.0f)
             );
             ubo.view = context->camera().getViewMatrix();
@@ -590,7 +590,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 projUbo.proj  = context->camera().getProjectionMatrix(aspectRatio);
                 context->projectileUniformBuffer().update(context->device().get(), projUbo);
 
-                InstanceData projInstance{ glm::vec4(context->projectile().position(), 0.0f) };
+                InstanceData projInstance{ glm::vec4(context->scene().projectile().position(), 0.0f) };
                 context->projectileInstanceBuffer().upload(
                     context->device().get(), &projInstance, sizeof(InstanceData));
 
@@ -640,11 +640,11 @@ void FrameRenderer::init(VulkanContext& ctx)
             // actual distance against those - the same coarse, bucket-level
             // (not exact per-instance) placement the roadmap's M3 plan
             // called for.
-            bool projectileNeedsInterleave = transparent && context->projectile().isActive();
+            bool projectileNeedsInterleave = transparent && context->scene().projectile().isActive();
             int projInsertStep = 3;   // default: after everything (pre-M3 position)
             if (projectileNeedsInterleave)
             {
-                float projDist = glm::distance(context->camera().position(), context->projectile().position());
+                float projDist = glm::distance(context->camera().position(), context->scene().projectile().position());
                 float screenScale = screenProjectionScale(
                     static_cast<float>(sceneExtent.height), Camera::FOV_DEGREES);
                 float radius = glm::max(context->boundingSphereRadius(), 0.0001f);
@@ -723,7 +723,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // Fallback position (pre-M3 behavior): drawn after everything
             // whenever nothing above already interleaved it in - the
             // opaque/refractive case, or transparent-but-inactive-until-now.
-            if (context->projectile().isActive() && !projectileNeedsInterleave)
+            if (context->scene().projectile().isActive() && !projectileNeedsInterleave)
             {
                 drawProjectile();
             }
@@ -886,9 +886,9 @@ void FrameRenderer::init(VulkanContext& ctx)
             // contact, 1 = fully elastic bounce.
             ImGui::Separator();
             ImGui::Text("Collision");
-            float restitution = context->restitution();
+            float restitution = context->scene().restitution();
             if (ImGui::SliderFloat("Restitution", &restitution, 0.0f, 1.0f, "%.2f"))
-                context->setRestitution(restitution);
+                context->scene().setRestitution(restitution);
 
             // Interactive deltaTime clamp (see docs/TECHNICAL_NOTES.md
             // section 37) - off by default, preserving this project's
@@ -900,14 +900,14 @@ void FrameRenderer::init(VulkanContext& ctx)
             // resulting collision response.
             ImGui::Separator();
             ImGui::Text("Simulation Timing");
-            bool clampDt = context->clampDeltaTimeEnabled();
+            bool clampDt = context->scene().clampDeltaTimeEnabled();
             if (ImGui::Checkbox("Clamp Delta Time", &clampDt))
-                context->setClampDeltaTimeEnabled(clampDt);
+                context->scene().setClampDeltaTimeEnabled(clampDt);
             if (clampDt)
             {
-                float maxDt = context->maxDeltaTime();
+                float maxDt = context->scene().maxDeltaTime();
                 if (ImGui::SliderFloat("Max Delta Time (s)", &maxDt, 1.0f / 60.0f, 0.5f, "%.3f"))
-                    context->setMaxDeltaTime(maxDt);
+                    context->scene().setMaxDeltaTime(maxDt);
             }
 
             // Master texture toggle (§44) - off by default, reproducing

@@ -132,6 +132,7 @@ set(CORE_SRC
     src/core/Application.cpp
     src/core/Camera.cpp
     src/core/Projectile.cpp
+    src/core/SceneSimulation.cpp
 )
 
 set(UI_SRC
