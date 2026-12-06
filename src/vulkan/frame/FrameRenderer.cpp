@@ -102,7 +102,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             float screenScale = screenProjectionScale(
                 static_cast<float>(sceneExtent.height), Camera::FOV_DEGREES);
             frustum.lodParams = glm::vec4(
-                context->lod1ScreenSize(), context->lod2ScreenSize(), screenScale, 0.0f);
+                context->settings().lod1ScreenSize(), context->settings().lod2ScreenSize(), screenScale, 0.0f);
             context->frustumBuffer().upload(
                 context->device().get(),
                 &frustum,
@@ -169,7 +169,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // selects the transparent pipeline, and the toggle is on
             // (default). Skipped entirely for the default opaque case, so
             // this is a zero-cost no-op unless transparency is in use.
-            if (context->transparencySortEnabled() && context->isTransparent())
+            if (context->settings().transparencySortEnabled() && context->settings().isTransparent())
             {
                 // Same compute->compute barrier shape as the coarse->fine
                 // one above - sortInstances.comp reads and rewrites the
@@ -240,11 +240,11 @@ void FrameRenderer::init(VulkanContext& ctx)
                 RtGiPush pc{};
                 pc.invView      = invView;
                 pc.invProj      = invProj;
-                pc.lightDir     = glm::vec4(glm::normalize(context->lightDirection()), 0.0f);
-                pc.sunRadiance  = glm::vec4(context->lightColor() * context->lightIntensity(), 0.0f);
-                pc.groundAlbedo = glm::vec4(context->groundAlbedo(), 0.0f);
+                pc.lightDir     = glm::vec4(glm::normalize(context->settings().lightDirection()), 0.0f);
+                pc.sunRadiance  = glm::vec4(context->settings().lightColor() * context->settings().lightIntensity(), 0.0f);
+                pc.groundAlbedo = glm::vec4(context->settings().groundAlbedo(), 0.0f);
                 pc.params       = glm::uvec4(static_cast<uint32_t>(frameCounter_),
-                                             static_cast<uint32_t>(context->rtGiRaysPerPixel()), 0u, 0u);
+                                             static_cast<uint32_t>(context->settings().rtGiRaysPerPixel()), 0u, 0u);
                 vkCmdPushConstants(cmd, gi.layout(), VK_SHADER_STAGE_RAYGEN_BIT_KHR,
                                    0, sizeof(RtGiPush), &pc);
                 gi.traceRays(cmd, ext.width, ext.height);
@@ -252,7 +252,7 @@ void FrameRenderer::init(VulkanContext& ctx)
 
             // rtImage: RT shadows if active, else the debug view if on,
             // else nothing (GI-only frame).
-            if (!shadows && !context->rtDebugEnabled())
+            if (!shadows && !context->settings().rtDebugEnabled())
                 return;
 
             auto& pipe = shadows ? context->rtShadowPipeline() : context->rtDebugPipeline();
@@ -266,7 +266,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 RtShadowPush pc{};
                 pc.invView  = invView;
                 pc.invProj  = invProj;
-                pc.lightDir = glm::vec4(glm::normalize(context->lightDirection()), 0.0f);
+                pc.lightDir = glm::vec4(glm::normalize(context->settings().lightDirection()), 0.0f);
                 vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_RAYGEN_BIT_KHR,
                                    0, sizeof(RtShadowPush), &pc);
             }
@@ -392,9 +392,9 @@ void FrameRenderer::init(VulkanContext& ctx)
             SceneData scene{};
             // w = RT GI active (Phase 26): 1 = pbr.glsl's sceneIrradiance()
             // reads the GI image, 2 = also tint its fallback pixels cyan.
-            scene.lightDirection = glm::vec4(glm::normalize(context->lightDirection()),
-                !rtGiActive() ? 0.0f : (context->rtGiFallbackDebug() ? 2.0f : 1.0f));
-            scene.lightColor     = glm::vec4(context->lightColor(), context->lightIntensity());
+            scene.lightDirection = glm::vec4(glm::normalize(context->settings().lightDirection()),
+                !rtGiActive() ? 0.0f : (context->settings().rtGiFallbackDebug() ? 2.0f : 1.0f));
+            scene.lightColor     = glm::vec4(context->settings().lightColor(), context->settings().lightIntensity());
             scene.cameraPos      = glm::vec4(context->camera().position(), 1.0f);
             scene.lightViewProj  = context->lightViewProj();
             // y/z = sceneColorTarget_'s extent (Phase 23 M1) - see
@@ -403,11 +403,11 @@ void FrameRenderer::init(VulkanContext& ctx)
             // (Phase 25) - pbr.glsl's sceneShadow() then reads the RT image
             // recordRayTracingPass() filled earlier this frame.
             scene.shadowParams   = glm::vec4(
-                context->shadowBias(),
+                context->settings().shadowBias(),
                 static_cast<float>(sceneExtent.width),
                 static_cast<float>(sceneExtent.height),
                 !rtShadowsActive() ? 0.0f
-                    : (context->rtShadowFallbackDebug() ? 2.0f : 1.0f)
+                    : (context->settings().rtShadowFallbackDebug() ? 2.0f : 1.0f)
             );
             context->sceneDataBuffer().upload(context->device().get(), &scene, sizeof(SceneData));
 
@@ -438,7 +438,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // transparency/refraction mode the grid uses), drawn before any
             // grid bucket so blended grid instances composite over it. The
             // grid buckets below rebind their own pipeline and sets.
-            if (context->groundPlaneEnabled())
+            if (context->settings().groundPlaneEnabled())
             {
                 VulkanPipeline& opaque = context->pipeline();
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque.get());
@@ -448,7 +448,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                     1, 1, &groundIblDs, 0, nullptr
                 );
                 context->groundPlane().record(cmd, context->device().get(), opaque.getLayout(),
-                                              ubo.view, ubo.proj, context->groundAlbedo());
+                                              ubo.view, ubo.proj, context->settings().groundAlbedo());
             }
 
             // Alpha-blended sibling of pipeline_ once gridAlpha() < 1.0
@@ -460,8 +460,8 @@ void FrameRenderer::init(VulkanContext& ctx)
             // refractivePipeline_'s creation comment), not the alpha-blend
             // one, so `transparent` here only ever selects
             // transparentPipeline_, never both at once.
-            bool refraction = context->refractionEnabled();
-            bool transparent = !refraction && context->isTransparent();
+            bool refraction = context->settings().refractionEnabled();
+            bool transparent = !refraction && context->settings().isTransparent();
             VulkanPipeline& activePipeline = refraction ? context->refractivePipeline()
                 : transparent ? context->transparentPipeline() : context->pipeline();
 
@@ -472,7 +472,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // guaranteed empty by culling.comp whenever mixedMaterialsEnabled()
             // is false, so even drawing them unconditionally would be a no-op -
             // skipping the draw call outright is just cheaper).
-            bool mixed = context->mixedMaterialsEnabled();
+            bool mixed = context->settings().mixedMaterialsEnabled();
             VulkanPipeline& normalPipeline = mixed ? context->pipeline() : activePipeline;
 
             // Binds a pipeline + its descriptor sets, pushes one material,
@@ -568,8 +568,8 @@ void FrameRenderer::init(VulkanContext& ctx)
             // IOR (Phase 23 M1, refractivePipeline_ only). Same push values
             // for both buckets below - only the bound pipeline differs.
             MaterialPushConstants gridMat{
-                glm::vec4(1.0f, 1.0f, 1.0f, context->gridAlpha()),
-                glm::vec4(0.0f, 0.5f, context->texturesEnabled() ? 1.0f : 0.0f, context->refractionIOR()) };
+                glm::vec4(1.0f, 1.0f, 1.0f, context->settings().gridAlpha()),
+                glm::vec4(0.0f, 0.5f, context->settings().texturesEnabled() ? 1.0f : 0.0f, context->settings().refractionIOR()) };
 
             // Mouse-fired projectile: reuses LOD2's mesh, its own UBO
             // (identity model - no spin) and its own descriptor set/
@@ -609,8 +609,8 @@ void FrameRenderer::init(VulkanContext& ctx)
                 // scoped fix treats "transparent" as one shared material
                 // toggle, not per-object (see docs/TECHNICAL_NOTES.md §43).
                 MaterialPushConstants projMat{
-                    glm::vec4(1.0f, 1.0f, 1.0f, context->gridAlpha()),
-                    glm::vec4(1.0f, 0.2f, context->texturesEnabled() ? 1.0f : 0.0f, context->refractionIOR()) };
+                    glm::vec4(1.0f, 1.0f, 1.0f, context->settings().gridAlpha()),
+                    glm::vec4(1.0f, 0.2f, context->settings().texturesEnabled() ? 1.0f : 0.0f, context->settings().refractionIOR()) };
                 vkCmdPushConstants(
                     cmd, activePipeline.getLayout(), VK_SHADER_STAGE_FRAGMENT_BIT,
                     0, sizeof(MaterialPushConstants), &projMat
@@ -648,8 +648,8 @@ void FrameRenderer::init(VulkanContext& ctx)
                 float screenScale = screenProjectionScale(
                     static_cast<float>(sceneExtent.height), Camera::FOV_DEGREES);
                 float radius = glm::max(context->boundingSphereRadius(), 0.0001f);
-                float distAtLod1Boundary = radius * screenScale / glm::max(context->lod1ScreenSize(), 0.0001f);
-                float distAtLod2Boundary = radius * screenScale / glm::max(context->lod2ScreenSize(), 0.0001f);
+                float distAtLod1Boundary = radius * screenScale / glm::max(context->settings().lod1ScreenSize(), 0.0001f);
+                float distAtLod2Boundary = radius * screenScale / glm::max(context->settings().lod2ScreenSize(), 0.0001f);
 
                 projInsertStep = (projDist >= distAtLod2Boundary) ? 0
                                 : (projDist >= distAtLod1Boundary) ? 1 : 2;
@@ -860,13 +860,13 @@ void FrameRenderer::init(VulkanContext& ctx)
             // old distance-based invariant).
             ImGui::Separator();
             ImGui::Text("LOD Thresholds (screen size, px)");
-            float lod1Size = context->lod1ScreenSize();
+            float lod1Size = context->settings().lod1ScreenSize();
             if (ImGui::SliderFloat("LOD1 Screen Size", &lod1Size, 1.0f, 400.0f, "%.1f px"))
-                context->setLod1ScreenSize(lod1Size);
+                context->settings().setLod1ScreenSize(lod1Size);
 
-            float lod2Size = context->lod2ScreenSize();
+            float lod2Size = context->settings().lod2ScreenSize();
             if (ImGui::SliderFloat("LOD2 Screen Size", &lod2Size, 1.0f, 400.0f, "%.1f px"))
-                context->setLod2ScreenSize(lod2Size);
+                context->settings().setLod2ScreenSize(lod2Size);
 
             // Mesh-detail-derived LOD2 default (see docs/TECHNICAL_NOTES.md
             // §40) - shows the actual triangle counts behind lod2DetailRatio()
@@ -918,9 +918,9 @@ void FrameRenderer::init(VulkanContext& ctx)
             // ever seen as the permanent default.
             ImGui::Separator();
             ImGui::Text("Material");
-            bool texturesEnabled = context->texturesEnabled();
+            bool texturesEnabled = context->settings().texturesEnabled();
             if (ImGui::Checkbox("Enable Textures", &texturesEnabled))
-                context->setTexturesEnabled(texturesEnabled);
+                context->settings().setTexturesEnabled(texturesEnabled);
 
             // Alpha-blended grid/projectile material (see
             // docs/TECHNICAL_NOTES.md §43) - dragging Grid Alpha below 1.0
@@ -932,34 +932,34 @@ void FrameRenderer::init(VulkanContext& ctx)
             // the-bug pattern as Clamp Delta Time above.
             ImGui::Separator();
             ImGui::Text("Transparency");
-            float gridAlpha = context->gridAlpha();
+            float gridAlpha = context->settings().gridAlpha();
             if (ImGui::SliderFloat("Grid Alpha", &gridAlpha, 0.0f, 1.0f, "%.2f"))
-                context->setGridAlpha(gridAlpha);
-            bool sortEnabled = context->transparencySortEnabled();
+                context->settings().setGridAlpha(gridAlpha);
+            bool sortEnabled = context->settings().transparencySortEnabled();
             if (ImGui::Checkbox("Enable Transparency Sort", &sortEnabled))
-                context->setTransparencySortEnabled(sortEnabled);
+                context->settings().setTransparencySortEnabled(sortEnabled);
 
             // Phase 23 M1 (docs/roadmap.md) - global refraction toggle,
             // takes priority over Grid Alpha above when both are set (see
             // GeometryPass's pipeline selection). IOR ~1.33 = water,
             // ~1.5 = glass.
-            bool refractionEnabled = context->refractionEnabled();
+            bool refractionEnabled = context->settings().refractionEnabled();
             if (ImGui::Checkbox("Enable Refraction (glass/jelly)", &refractionEnabled))
-                context->setRefractionEnabled(refractionEnabled);
-            float ior = context->refractionIOR();
+                context->settings().setRefractionEnabled(refractionEnabled);
+            float ior = context->settings().refractionIOR();
             if (ImGui::SliderFloat("IOR", &ior, 1.0f, 2.5f, "%.2f"))
-                context->setRefractionIOR(ior);
+                context->settings().setRefractionIOR(ior);
 
             // Phase 23 M2 (docs/roadmap.md) - mixed opaque + special-
             // material grid. "Special" is whichever material the controls
             // above currently select (alpha-blend or refractive) - this
             // just decides how many instances get it, not what it is.
-            bool mixedMaterials = context->mixedMaterialsEnabled();
+            bool mixedMaterials = context->settings().mixedMaterialsEnabled();
             if (ImGui::Checkbox("Enable Mixed Materials", &mixedMaterials))
-                context->setMixedMaterialsEnabled(mixedMaterials);
-            int materialStride = static_cast<int>(context->materialStride());
+                context->settings().setMixedMaterialsEnabled(mixedMaterials);
+            int materialStride = static_cast<int>(context->settings().materialStride());
             if (ImGui::SliderInt("Special Material Every N", &materialStride, 1, 20))
-                context->setMaterialStride(static_cast<uint32_t>(materialStride));
+                context->settings().setMaterialStride(static_cast<uint32_t>(materialStride));
 
             ImGui::Separator();
             ImGui::Text("GPU Timing (ms)");
@@ -985,21 +985,21 @@ void FrameRenderer::init(VulkanContext& ctx)
             // right" into something verifiable in real time rather than a
             // one-time eyeball check.
             ImGui::Begin("Lighting");
-            glm::vec3 lightDir = context->lightDirection();
+            glm::vec3 lightDir = context->settings().lightDirection();
             if (ImGui::SliderFloat3("Direction", &lightDir.x, -1.0f, 1.0f))
-                context->setLightDirection(lightDir);
+                context->settings().setLightDirection(lightDir);
 
-            glm::vec3 lightColor = context->lightColor();
+            glm::vec3 lightColor = context->settings().lightColor();
             if (ImGui::ColorEdit3("Color", &lightColor.x))
-                context->setLightColor(lightColor);
+                context->settings().setLightColor(lightColor);
 
-            float lightIntensity = context->lightIntensity();
+            float lightIntensity = context->settings().lightIntensity();
             if (ImGui::SliderFloat("Intensity", &lightIntensity, 0.0f, 10.0f))
-                context->setLightIntensity(lightIntensity);
+                context->settings().setLightIntensity(lightIntensity);
 
-            float shadowBias = context->shadowBias();
+            float shadowBias = context->settings().shadowBias();
             if (ImGui::SliderFloat("Shadow Bias", &shadowBias, 0.0001f, 0.02f, "%.4f"))
-                context->setShadowBias(shadowBias);
+                context->settings().setShadowBias(shadowBias);
             if (rtShadowsActive())
                 ImGui::TextDisabled("Bias only affects shadow-map fallback pixels");
 
@@ -1009,17 +1009,17 @@ void FrameRenderer::init(VulkanContext& ctx)
             // about the visible surface (see pbr.glsl sceneShadow()).
             {
                 const bool available = context->rtShadowsAvailable();
-                int mode = (available && context->rtShadowsEnabled()) ? 1 : 0;
+                int mode = (available && context->settings().rtShadowsEnabled()) ? 1 : 0;
                 const char* modes[] = { "Shadow map", "Ray traced" };
                 if (!available)
                     ImGui::BeginDisabled();
                 if (ImGui::Combo("Shadows", &mode, modes, IM_ARRAYSIZE(modes)))
-                    context->setRtShadowsEnabled(mode == 1);
+                    context->settings().setRtShadowsEnabled(mode == 1);
                 if (rtShadowsActive())
                 {
-                    bool showFallback = context->rtShadowFallbackDebug();
+                    bool showFallback = context->settings().rtShadowFallbackDebug();
                     if (ImGui::Checkbox("Show shadow-map fallback (magenta)", &showFallback))
-                        context->setRtShadowFallbackDebug(showFallback);
+                        context->settings().setRtShadowFallbackDebug(showFallback);
                 }
                 if (!available)
                 {
@@ -1039,20 +1039,20 @@ void FrameRenderer::init(VulkanContext& ctx)
             // sceneIrradiance()). Specular IBL is unchanged.
             {
                 const bool available = context->rtGiAvailable();
-                int mode = (available && context->rtGiEnabled()) ? 1 : 0;
+                int mode = (available && context->settings().rtGiEnabled()) ? 1 : 0;
                 const char* modes[] = { "IBL irradiance", "Ray traced (1 bounce)" };
                 if (!available)
                     ImGui::BeginDisabled();
                 if (ImGui::Combo("Indirect diffuse", &mode, modes, IM_ARRAYSIZE(modes)))
-                    context->setRtGiEnabled(mode == 1);
+                    context->settings().setRtGiEnabled(mode == 1);
                 if (rtGiActive())
                 {
-                    int rays = context->rtGiRaysPerPixel();
+                    int rays = context->settings().rtGiRaysPerPixel();
                     if (ImGui::SliderInt("GI rays/pixel", &rays, 1, 16))
-                        context->setRtGiRaysPerPixel(rays);
-                    bool showFallback = context->rtGiFallbackDebug();
+                        context->settings().setRtGiRaysPerPixel(rays);
+                    bool showFallback = context->settings().rtGiFallbackDebug();
                     if (ImGui::Checkbox("Show GI fallback (cyan)", &showFallback))
-                        context->setRtGiFallbackDebug(showFallback);
+                        context->settings().setRtGiFallbackDebug(showFallback);
                 }
                 if (!available)
                 {
@@ -1068,14 +1068,14 @@ void FrameRenderer::init(VulkanContext& ctx)
 
             // Phase 26 - ground plane (raster + TLAS). Default off.
             {
-                bool ground = context->groundPlaneEnabled();
+                bool ground = context->settings().groundPlaneEnabled();
                 if (ImGui::Checkbox("Ground plane", &ground))
-                    context->setGroundPlaneEnabled(ground);
+                    context->settings().setGroundPlaneEnabled(ground);
                 if (ground)
                 {
-                    glm::vec3 albedo = context->groundAlbedo();
+                    glm::vec3 albedo = context->settings().groundAlbedo();
                     if (ImGui::ColorEdit3("Ground albedo", &albedo.x))
-                        context->setGroundAlbedo(albedo);
+                        context->settings().setGroundAlbedo(albedo);
                 }
             }
             ImGui::End();
@@ -1095,9 +1095,9 @@ void FrameRenderer::init(VulkanContext& ctx)
             ImGui::Begin("RT Debug");
             if (context->rtReady())
             {
-                bool rtDebug = context->rtDebugEnabled();
+                bool rtDebug = context->settings().rtDebugEnabled();
                 if (ImGui::Checkbox("Enable RT Debug View", &rtDebug))
-                    context->setRtDebugEnabled(rtDebug);
+                    context->settings().setRtDebugEnabled(rtDebug);
 
                 if (rtDebug)
                 {
@@ -1260,7 +1260,7 @@ void FrameRenderer::recordComputePass(VkCommandBuffer cmd)
 void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
 {
     const bool gi = rtGiActive();
-    if (!context->rtReady() || !(context->rtDebugEnabled() || rtShadowsActive() || gi))
+    if (!context->rtReady() || !(context->settings().rtDebugEnabled() || rtShadowsActive() || gi))
         return;
 
     context->tlas().recordBuild(cmd, currentFrame, context->buildRtInstances());
@@ -1288,7 +1288,7 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     // is only transitioned on frames that trace GI; otherwise it stays
     // SHADER_READ_ONLY with stale contents, which nothing reads
     // (sceneIrradiance() is gated by SceneData.lightDirection.w).
-    const bool writesRtImage = rtShadowsActive() || context->rtDebugEnabled();
+    const bool writesRtImage = rtShadowsActive() || context->settings().rtDebugEnabled();
     std::array<VkImage, 2> targets{};
     uint32_t imgCount = 0;
     if (writesRtImage) targets[imgCount++] = context->rtImage().image();
@@ -1394,7 +1394,7 @@ void FrameRenderer::recordShadowPass(VkCommandBuffer cmd)
 // barrier assumes - see that accessor's comment).
 void FrameRenderer::recordRefractionCopy(VkCommandBuffer cmd)
 {
-    if (!(context->refractionEnabled() && context->sceneColorEverRendered()))
+    if (!(context->settings().refractionEnabled() && context->sceneColorEverRendered()))
         return;
 
     auto& srcTarget = context->sceneColorTarget();

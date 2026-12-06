@@ -101,13 +101,13 @@ private:
     // the RT pass's pipeline choice and SceneData.shadowParams.w.
     bool rtShadowsActive() const
     {
-        return context->rtShadowsAvailable() && context->rtShadowsEnabled();
+        return context->rtShadowsAvailable() && context->settings().rtShadowsEnabled();
     }
     // Phase 26 - RT GI requested and available this frame. Drives the GI
     // trace in RayTracingPass and SceneData.lightDirection.w.
     bool rtGiActive() const
     {
-        return context->rtGiAvailable() && context->rtGiEnabled();
+        return context->rtGiAvailable() && context->settings().rtGiEnabled();
     }
     void recordShadowPass(VkCommandBuffer cmd);
     void recordRefractionCopy(VkCommandBuffer cmd);

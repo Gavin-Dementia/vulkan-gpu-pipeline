@@ -40,6 +40,7 @@
 #include "vulkan/resource/GroundPlane.h"
 #include "vulkan/raytracing/RayTracingDescriptor.h"
 #include "vulkan/raytracing/VulkanRayTracingPipeline.h"
+#include "vulkan/RenderSettings.h"
 
 
 class VulkanContext
@@ -194,21 +195,6 @@ public:
     VulkanPipeline&         refractivePipeline()   { return refractivePipeline_; }
     CubeSamplerDescriptor&  refractionDescriptor() { return refractionDescriptor_; }
 
-    // Global refraction toggle (mirrors gridAlpha()'s whole-grid scope -
-    // see roadmap's M1 "open question", resolved global-first) - default
-    // off, existing behavior unchanged until explicitly enabled. Takes
-    // priority over gridAlpha()/transparentPipeline_ when both would
-    // otherwise apply (GeometryPass in FrameRenderer.cpp).
-    bool  refractionEnabled() const { return refractionEnabled_; }
-    void  setRefractionEnabled(bool e) { refractionEnabled_ = e; }
-    // Index of refraction, pushed through MaterialPushConstants::
-    // metallicRoughness.w (see SceneData.h). >= 1.0 always (refract()
-    // below 1.0 would mean the material bends light less than air, not a
-    // real dielectric); the setter enforces that floor the same way
-    // setRestitution()/setLod1ScreenSize() enforce their own invariants.
-    float refractionIOR() const { return refractionIOR_; }
-    void  setRefractionIOR(float ior) { refractionIOR_ = glm::max(ior, 1.0f); }
-
     // True once sceneColorTarget_ has completed at least one real render
     // pass since its last create()/resize - guards the pre-scene-pass copy
     // in FrameRenderer.cpp from copying out of an image whose actual
@@ -217,25 +203,9 @@ public:
     // both of which leave the image freshly created and never rendered
     // into yet). Set by FrameRenderer right after the scene render pass
     // ends, every frame - cheap enough not to gate behind
-    // refractionEnabled_ itself.
+    // settings().refractionEnabled() itself.
     bool  sceneColorEverRendered() const { return sceneColorEverRendered_; }
     void  markSceneColorRendered()       { sceneColorEverRendered_ = true; }
-
-    // Phase 23 M2 (docs/roadmap.md) - mixed opaque + special-material
-    // instances in the same grid. Default off, so the whole grid stays
-    // one shared material (pipeline_ vs. transparentPipeline_ vs.
-    // refractivePipeline_ picked by gridAlpha()/refractionEnabled(), same
-    // as before M2) until explicitly turned on. When on, every
-    // materialStride()'th instance (index 0, N, 2N, ...) uses whichever
-    // special pipeline gridAlpha()/refractionEnabled() currently select,
-    // and every other instance stays on the always-opaque pipeline_
-    // regardless of those toggles - see GeometryPass in FrameRenderer.cpp.
-    bool  mixedMaterialsEnabled() const { return mixedMaterialsEnabled_; }
-    void  setMixedMaterialsEnabled(bool e) { mixedMaterialsEnabled_ = e; }
-    // Clamped to >= 1 - a stride of 0 would make every instance special
-    // via i % 0, undefined behavior in the CPU-side flag computation.
-    uint32_t materialStride() const { return materialStride_; }
-    void     setMaterialStride(uint32_t n) { materialStride_ = glm::max(n, 1u); }
 
     // Recreates sceneColorTarget_/sceneColorDepth_/sceneFramebuffer_ and
     // the two pipelines whose VkViewport/scissor is baked in at creation
@@ -274,45 +244,12 @@ public:
     // discipline as Camera::getProjectionMatrix() (see architecture.md).
     glm::mat4 lightViewProj() const;
 
-    glm::vec3 lightDirection() const { return lightDirection_; }
-    glm::vec3 lightColor()     const { return lightColor_; }
-    float     lightIntensity() const { return lightIntensity_; }
-    void setLightDirection(const glm::vec3& d) { lightDirection_ = d; }
-    void setLightColor(const glm::vec3& c)     { lightColor_ = c; }
-    void setLightIntensity(float i)            { lightIntensity_ = i; }
-
-    // Base shadow bias (triangle.frag scales it by 1-dot(N,L), see
-    // calcShadow()) - runtime-tunable via the "Lighting" ImGui window
-    // instead of a shader constant, since the right value depends on
-    // shadow map resolution/scene scale and is easiest to find by eye.
-    float shadowBias() const          { return shadowBias_; }
-    void  setShadowBias(float b)      { shadowBias_ = b; }
-
-    // LOD selection thresholds, in screen-space projected pixels rather
-    // than world-space distance (see docs/TECHNICAL_NOTES.md for the
-    // transition) - runtime-tunable via the "GPU Culling Stats" ImGui
-    // window, same "easier to find by eye than to compute, expose it"
-    // reasoning as shadowBias_ above. Uploaded to the GPU every frame as
-    // part of FrustumPlanes::lodParams (GPUCullingPass in
-    // FrameRenderer.cpp), not a separate buffer; culling.comp derives an
-    // object's approximate on-screen size from its bounding sphere,
-    // camera distance, and the frame's screen-projection scale, then
-    // compares against these thresholds.
-    float lod1ScreenSize() const { return lod1ScreenSize_; }
-    float lod2ScreenSize() const { return lod2ScreenSize_; }
-    // Setters keep lod1ScreenSize_ >= lod2ScreenSize_ - the inverse of the
-    // old world-distance invariant, since screen size shrinks as distance
-    // grows: LOD1's threshold (the LOD0/LOD1 boundary, closer/bigger) must
-    // stay the larger pixel value, LOD2's (the LOD1/LOD2 boundary,
-    // farther/smaller) the smaller one. culling.comp's if/else-if chain
-    // (screenSize > LOD1 -> LOD0, screenSize > LOD2 -> LOD1, else -> LOD2)
-    // silently misbehaves if the thresholds cross.
-    void setLod1ScreenSize(float s)
-    {
-        lod1ScreenSize_ = s;
-        if (lod2ScreenSize_ > lod1ScreenSize_) lod2ScreenSize_ = lod1ScreenSize_;
-    }
-    void setLod2ScreenSize(float s) { lod2ScreenSize_ = (s > lod1ScreenSize_) ? lod1ScreenSize_ : s; }
+    // User-tunable render settings (light, shadow bias, LOD thresholds,
+    // transparency/textures/refraction/mixed materials, ground plane, RT
+    // toggles) - see RenderSettings.h and docs/TECHNICAL_NOTES.md §51.
+    // Plain values only; the GPU resources they select stay here.
+    RenderSettings&       settings()       { return settings_; }
+    const RenderSettings& settings() const { return settings_; }
 
     // Mesh-detail-derived LOD2 threshold default (see docs/TECHNICAL_NOTES.md
     // §40). Raw triangle counts, captured once in initSceneData() right
@@ -323,9 +260,9 @@ public:
     uint32_t lod2TriangleCount() const { return lod2TriangleCount_; }
 
     // How much simpler LOD2 is than LOD1, by triangle count - the signal
-    // initSceneData() uses to derive lod2ScreenSize_'s startup default
-    // (lod1ScreenSize_ * this ratio) instead of an independent hand-picked
-    // constant. lod1ScreenSize_ has no equivalent derivation - there's no
+    // initSceneData() uses to derive lod2ScreenSize's startup default
+    // (lod1ScreenSize * this ratio) instead of an independent hand-picked
+    // constant. lod1ScreenSize has no equivalent derivation - there's no
     // "LOD -1" mesh to compare LOD0 against, so it stays the one manually-
     // anchored top-level threshold.
     float lod2DetailRatio() const
@@ -335,49 +272,20 @@ public:
             : 1.0f;
     }
 
-    // Re-derives lod2ScreenSize_ from lod1ScreenSize_ * lod2DetailRatio() -
+    // Re-derives lod2ScreenSize from lod1ScreenSize * lod2DetailRatio() -
     // the same formula initSceneData() uses for the startup default, wired
     // to a "Reset to mesh-derived default" button in the "GPU Culling
     // Stats" ImGui window so a manually-dragged slider value can always be
     // recovered. Routes through setLod2ScreenSize() so the lod1 >= lod2
-    // invariant above is still enforced.
-    void resetLod2ScreenSizeToMeshDefault() { setLod2ScreenSize(lod1ScreenSize_ * lod2DetailRatio()); }
+    // invariant (RenderSettings) is still enforced.
+    void resetLod2ScreenSizeToMeshDefault()
+    {
+        settings_.setLod2ScreenSize(settings_.lod1ScreenSize() * lod2DetailRatio());
+    }
 
-    // Grid/projectile opacity (see docs/TECHNICAL_NOTES.md §43) - drives
-    // both the material push constant's alpha (triangle.frag) and which
-    // pipeline GeometryPass binds: pipeline_ (opaque) at 1.0, or
-    // transparentPipeline_ (alpha-blended) for anything less. Default 1.0
-    // keeps existing behavior byte-for-byte unchanged - the transparent
-    // path is entirely opt-in.
-    float gridAlpha() const { return gridAlpha_; }
-    void  setGridAlpha(float a) { gridAlpha_ = glm::clamp(a, 0.0f, 1.0f); }
-    bool  isTransparent() const { return gridAlpha_ < 1.0f; }
-
-    // Gates sortInstances.comp's dispatch (see sortPipeline() above) -
-    // default on, so transparency looks correct out of the box; exposed
-    // as a toggle purely to demonstrate the blending-order bug it fixes,
-    // same "prove the mechanism, verify by eye" pattern as
-    // clampDeltaTimeEnabled_.
-    bool  transparencySortEnabled() const { return transparencySortEnabled_; }
-    void  setTransparencySortEnabled(bool e) { transparencySortEnabled_ = e; }
-
-    // Master texture toggle (§44) - default off, so the grid/projectile
-    // render with Phase 8 milestone 1's flat, push-constant-only PBR
-    // shading (real lighting/shadows/IBL, no material texture detail)
-    // until explicitly enabled. Drives MaterialPushConstants::
-    // metallicRoughness.z, which triangle.frag branches on.
-    bool  texturesEnabled() const { return texturesEnabled_; }
-    void  setTexturesEnabled(bool e) { texturesEnabled_ = e; }
-
-    // Phase 26 - static ground plane (see GroundPlane.h). Default off, so
-    // default rendering is unchanged; while on it is drawn in raster and
-    // (with RT) added to the TLAS. groundAlbedo() feeds both the raster
-    // push constant and RtGiPush, so bounce color always matches.
+    // Phase 26 - static ground plane geometry (see GroundPlane.h). Its
+    // on/off toggle and albedo are in RenderSettings.
     GroundPlane& groundPlane() { return groundPlane_; }
-    bool  groundPlaneEnabled() const { return groundPlaneEnabled_; }
-    void  setGroundPlaneEnabled(bool on) { groundPlaneEnabled_ = on; }
-    glm::vec3 groundAlbedo() const { return groundAlbedo_; }
-    void  setGroundAlbedo(const glm::vec3& a) { groundAlbedo_ = glm::clamp(a, glm::vec3(0.0f), glm::vec3(1.0f)); }
 
     // Grid collision + scatter (Phase 7 milestone 2). Re-uploads
     // objectBuffer_ every frame from CPU-simulated positions - no compute
@@ -408,36 +316,12 @@ public:
     // maxPushConstantsSize > the guaranteed 128).
     bool rtShadowsAvailable() const { return rtReady_ && rtShadowPipelineReady_; }
 
-    // "RT Debug" view toggle (ImGui). Default off: with it off the RT pass
-    // records nothing at all, so rendering is identical to pre-Phase-24.
-    bool rtDebugEnabled() const      { return rtDebugEnabled_; }
-    void setRtDebugEnabled(bool on)  { rtDebugEnabled_ = on; }
-
-    // "Shadows: Shadow map / Ray traced" (Lighting window). Default off =
-    // shadow map. Only takes effect when rtShadowsAvailable().
-    bool rtShadowsEnabled() const     { return rtShadowsEnabled_; }
-    void setRtShadowsEnabled(bool on) { rtShadowsEnabled_ = on; }
-
-    // Debug: tint pixels where sceneShadow() fell back from RT to the
-    // shadow map (SceneData.shadowParams.w = 2). Only matters while RT
-    // shadows are active.
-    bool rtShadowFallbackDebug() const     { return rtShadowFallbackDebug_; }
-    void setRtShadowFallbackDebug(bool on) { rtShadowFallbackDebug_ = on; }
-
     // Phase 26 - "Indirect diffuse: IBL irradiance / Ray traced (1 bounce)"
     // (Lighting window). Available only when rtReady() and the GI
     // pipeline could be created (its 192-byte push constant needs
-    // maxPushConstantsSize above the guaranteed 128). Default off.
+    // maxPushConstantsSize above the guaranteed 128). The toggles
+    // themselves (RT debug/shadows/GI) are in RenderSettings.
     bool rtGiAvailable() const     { return rtReady_ && rtGiPipelineReady_; }
-    bool rtGiEnabled() const       { return rtGiEnabled_; }
-    void setRtGiEnabled(bool on)   { rtGiEnabled_ = on; }
-    // Bounce rays per pixel per frame (no denoising until Phase 27).
-    int  rtGiRaysPerPixel() const  { return rtGiRaysPerPixel_; }
-    void setRtGiRaysPerPixel(int n) { rtGiRaysPerPixel_ = glm::clamp(n, 1, 16); }
-    // Debug: tint pixels where sceneIrradiance() fell back from RT GI to
-    // the irradiance cubemap (SceneData.lightDirection.w = 2).
-    bool rtGiFallbackDebug() const     { return rtGiFallbackDebug_; }
-    void setRtGiFallbackDebug(bool on) { rtGiFallbackDebug_ = on; }
 
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
@@ -553,17 +437,11 @@ private:
     VulkanRtImage             rtGiImage_;          // Phase 26, sized to sceneColorTarget_
     VulkanRayTracingPipeline  rtGiPipeline_;       // Phase 26
     bool                      rtGiPipelineReady_ = false;
-    bool                      rtGiEnabled_ = false;
-    int                       rtGiRaysPerPixel_ = 4;
-    bool                      rtGiFallbackDebug_ = false;
     bool                      rtShadowPipelineReady_ = false;
-    bool                      rtShadowsEnabled_ = false;
-    bool                      rtShadowFallbackDebug_ = false;
     // Phase 25 - RtGeometryEntry[3] (lods_[i] vertex/index device
     // addresses), RT set binding 2. HOST_VISIBLE|HOST_COHERENT, written once.
     VulkanBuffer              rtGeometryTable_;
     bool                      rtReady_ = false;
-    bool                      rtDebugEnabled_ = false;
     float boundingSphereRadius_ = 0.0f;   // computed from LOD0's mesh bounds, see initSceneData()
     float collisionRadius_      = 0.0f;   // independent of boundingSphereRadius_, see accessor comment above
     float restitution_          = 0.3f;   // mutual-collision bounciness, see accessor comment above
@@ -646,28 +524,7 @@ private:
     VulkanSceneColorTarget sceneColorCopy_;
     VulkanPipeline          refractivePipeline_;
     CubeSamplerDescriptor   refractionDescriptor_;
-    bool                    refractionEnabled_       = false;
-    float                   refractionIOR_           = 1.5f;
     bool                    sceneColorEverRendered_  = false;
-
-    // Phase 23 M2 - see accessor comments above.
-    bool                    mixedMaterialsEnabled_   = false;
-    uint32_t                materialStride_          = 3;
-
-    glm::vec3             lightDirection_ = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
-    glm::vec3             lightColor_     = glm::vec3(1.0f, 1.0f, 1.0f);
-    float                 lightIntensity_ = 3.0f;
-    float                 shadowBias_     = 0.002f;
-
-    // Screen-space LOD thresholds, in projected pixels (see accessor
-    // comments above). lod1ScreenSize_'s default was chosen to roughly
-    // match the old flat 12.0 world-space distance constant at typical
-    // grid-viewing ranges; lod2ScreenSize_'s literal here is just a
-    // placeholder - initSceneData() overwrites it with a mesh-detail-
-    // derived value (lod1ScreenSize_ * lod2DetailRatio()) once the LOD
-    // meshes' triangle counts are known (see docs/TECHNICAL_NOTES.md §40).
-    float                 lod1ScreenSize_ = 120.0f;
-    float                 lod2ScreenSize_ = 60.0f;
 
     // Mesh-detail-derived LOD2 threshold (§40) - raw triangle counts per
     // LOD, captured once in initSceneData(). See lod2DetailRatio() above.
@@ -675,18 +532,12 @@ private:
     uint32_t              lod1TriangleCount_ = 0;
     uint32_t              lod2TriangleCount_ = 0;
 
-    // Transparency (§43) - see accessor comments above.
-    float                 gridAlpha_ = 1.0f;
-    bool                  transparencySortEnabled_ = true;
-
-    // Master texture toggle (§44) - see accessor comment above. Default
-    // off - existing behavior since Phase 8 milestone 2 was always-on,
-    // so this is a deliberate, visible default change, not a no-op one.
-    bool                  texturesEnabled_ = false;
-
     // Phase 26 - see accessor comment above.
     GroundPlane           groundPlane_;
-    bool                  groundPlaneEnabled_ = false;
-    glm::vec3             groundAlbedo_ = glm::vec3(0.8f, 0.25f, 0.2f);   // red clay
+
+    // Plain-value render settings - see settings() above. Default member
+    // initializers only, so initEnvironment()'s sun-disk bake already sees
+    // the default light direction.
+    RenderSettings        settings_;
 };
 

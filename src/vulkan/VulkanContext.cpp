@@ -504,7 +504,7 @@ void VulkanContext::initEnvironment()
     glm::mat4 captureProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
     captureProj[1][1] *= -1;   // same Y-flip Camera::getProjectionMatrix() applies
 
-    glm::vec3 sunDir = glm::normalize(-lightDirection_);
+    glm::vec3 sunDir = glm::normalize(-settings_.lightDirection());
     float sunCosHalfAngle = std::cos(glm::radians(2.0f));   // ~4-degree-wide sun disk
 
     // One-shot command buffer - exact pattern VulkanTexture::
@@ -1022,7 +1022,7 @@ void VulkanContext::initSceneData()
     // is now grounded in how much simpler LOD2 actually is than LOD1,
     // instead of an independent hand-picked constant. Overwrites the
     // placeholder literal from the member declaration.
-    lod2ScreenSize_ = lod1ScreenSize_ * lod2DetailRatio();
+    settings_.setLod2ScreenSize(settings_.lod1ScreenSize() * lod2DetailRatio());
 
     // 7x7x7 grid, spacing 3.0, centered on origin
     std::vector<InstanceData> instances(OBJECT_COUNT);
@@ -1080,7 +1080,7 @@ void VulkanContext::initCullingResources()
             boundingSphereRadius_
         );
         objects[i].materialFlags = glm::vec4(
-            (mixedMaterialsEnabled_ && (i % materialStride_ == 0)) ? 1.0f : 0.0f,
+            (settings_.mixedMaterialsEnabled() && (i % settings_.materialStride() == 0)) ? 1.0f : 0.0f,
             0.0f, 0.0f, 0.0f
         );
     }
@@ -1302,7 +1302,7 @@ std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances(
 
     // Phase 26 - ground plane: same translation its raster instance buffer
     // carries, geometry-table entry / material slot 3.
-    if (groundPlaneEnabled_)
+    if (settings_.groundPlaneEnabled())
     {
         glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, GroundPlane::kGroundY, 0.0f));
         out.push_back(makeRtInstance(m, (OBJECT_COUNT + 1) | (3u << 16), groundPlane_.blasAddress()));
@@ -1458,7 +1458,7 @@ void VulkanContext::updateInstanceSimulation(float deltaTime)
     {
         objects[i].boundingSphere = glm::vec4(instanceCurrentPositions_[i], boundingSphereRadius_);
         objects[i].materialFlags = glm::vec4(
-            (mixedMaterialsEnabled_ && (i % materialStride_ == 0)) ? 1.0f : 0.0f,
+            (settings_.mixedMaterialsEnabled() && (i % settings_.materialStride() == 0)) ? 1.0f : 0.0f,
             0.0f, 0.0f, 0.0f
         );
     }
@@ -1553,7 +1553,7 @@ glm::mat4 VulkanContext::lightViewProj() const
 
     float sceneRadius = std::max(kMinSceneRadius, maxDist + boundingSphereRadius_);
 
-    glm::vec3 dir = glm::normalize(lightDirection_);
+    glm::vec3 dir = glm::normalize(settings_.lightDirection());
     glm::vec3 center(0.0f);
     glm::vec3 eye = center - dir * (sceneRadius * 2.0f);
 
