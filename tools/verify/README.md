@@ -88,6 +88,11 @@ before clicking anything inside it.
   never click into or capture another window.
 - Coordinates assume 100% / DPI-aware physical pixels and the default
   dock layout. Re-measure after UI layout changes.
+- RT GI shots are not pixel-stable, even with `-StartPaused`:
+  `rtGI.rgen` seeds its bounce directions from the frame counter, which
+  keeps running while the scene is paused, so two identical runs differ
+  in noise. Check GI runs by exit code and by eye, not with
+  `diff-shots.py`. RT shadows and the RT Debug view are stable.
 - `key:` holds don't move the camera reliably (the app polls GLFW keys
   only while it has focus). To get LOD2, raise the LOD threshold sliders
   instead of backing the camera off.

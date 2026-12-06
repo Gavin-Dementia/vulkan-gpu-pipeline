@@ -97,10 +97,12 @@ default. See `docs/TECHNICAL_NOTES.md` §44.*
 ```
 Application               input polling, deltaTime, world-sim tick
 ├── Camera                WASD + mouse-look
-├── Projectile            mouse-fired, collides with the grid
 └── VulkanContext         device, swapchain, renderpass, pipeline,
     │                     PBR lighting (SceneData UBO + material push
-    │                     constants), grid collision/scatter simulation
+    │                     constants); owns RenderSettings, the CPU
+    │                     SceneSimulation (grid collision/scatter,
+    │                     mouse-fired projectile) and the shadow / IBL /
+    │                     culling / ray-tracing resource groups
     └── FrameRenderer     per-frame sync, command recording
         └── FrameGraph    DAG of render passes across 5 stages
             ├── GPUCullingPass  [Compute] coarse per-cluster frustum test,

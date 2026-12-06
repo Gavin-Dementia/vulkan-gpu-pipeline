@@ -28,10 +28,11 @@ Application                     — input polling, deltaTime, world-sim tick
     ├── scene()                 SceneSimulation — CPU scene simulation
     │                            (instances, spin, collision params,
     │                            deltaTime clamp, projectile), §51 step 2
-    ├── shadow() / ibl() / culling()
+    ├── shadow() / ibl() / culling() / rt()
     │                            ShadowResources / IblResources /
-    │                            CullingResources — GPU resource groups
-    │                            (vulkan/context/), §51 step 3
+    │                            CullingResources / RayTracingResources —
+    │                            GPU resource groups (vulkan/context/),
+    │                            §51 steps 3-4
     ├── initCore()              instance → device → swapchain → depth →
     │                            renderpass → pipeline (+ push-constant
     │                            range) → framebuffer; sceneDataBuffer_ +
@@ -166,8 +167,8 @@ on/off + albedo, and the RT debug/shadow/GI toggles — live in a
 header-only `RenderSettings` (`include/vulkan/RenderSettings.h`) that
 `VulkanContext` owns and exposes as `settings()`; every getter/setter
 keeps its name and clamp. `VulkanContext` keeps the GPU resources those
-settings select, the RT capability checks (`rtReady()`,
-`rtShadowsAvailable()`, `rtGiAvailable()`), and
+settings select (the RT capability checks are `rt().ready()`,
+`rt().shadowsAvailable()`, `rt().giAvailable()` since split step 4), and
 `resetLod2ScreenSizeToMeshDefault()` (it needs the mesh triangle
 counts). Per-frame readback stats (LOD/cluster visible counts, GPU
 timing) are not here at all: they are a `FrameStats` member of
@@ -186,9 +187,9 @@ uploads.
 `boundingSphereRadius_` stays in `VulkanContext` (mesh-derived, also used
 for culling); `SceneSimulation` keeps a copy for its separation distance.
 
-**Resource sub-objects (split step 3).** Three GPU resource groups are
+**Resource sub-objects (split steps 3-4).** Four GPU resource groups are
 classes in `include/vulkan/context/`, owned by `VulkanContext` as value
-members and exposed as `shadow()`, `ibl()`, `culling()`. Each takes its
+members and exposed as `shadow()`, `ibl()`, `culling()`, `rt()`. Each takes its
 inputs as arguments and never reaches back into `VulkanContext`;
 `VulkanContext` calls their create/destroy at the same points as when
 the members were its own; destroy order is unchanged, and the only
@@ -213,6 +214,17 @@ before the per-LOD buffers (independent allocations, see
   The per-LOD visible/indirect buffers stay in `LODMesh` (they are the
   geometry pass's vertex input); `createPipelines()` receives their
   handles as `CullingLodBuffers`.
+- `RayTracingResources` (step 4) — BLAS x3, TLAS, the RT shadow and GI
+  output images, RT descriptor sets, geometry table, debug/shadow/GI
+  pipelines, and `ready()`/`shadowsAvailable()`/`giAvailable()`.
+  Created at the old points: `createImages()` in `initEnvironment()`
+  (unconditional, IBL bindings 3/4), `buildBlas(lod)` inside
+  `initSceneData()`'s LOD loop, `create()` after the ground plane (RT
+  only; takes the geometry table entries and the IBL cubemap views).
+  `resizeSceneTarget()` calls `recreateImages()`. `buildRtInstances()`
+  stays in `VulkanContext` (scene + settings + ground plane → TLAS
+  instances), and `VulkanContext::writeRtDescriptors()` only forwards the
+  IBL cubemaps to `rt_.writeDescriptors()`.
 
 ### Grid collision + scatter (Phase 7 milestone 2)
 
@@ -1096,13 +1108,14 @@ irradiance cubemap, plus an optional ground plane.
   stride). Set 0 is `RayTracingDescriptor` (binding 0 TLAS, binding 1
   RT storage image, binding 2 geometry table, Phase 26: binding 3 GI
   storage image, 4 environment cubemap, 5 irradiance cubemap), one set
-  per frame slot, written by `VulkanContext::writeRtDescriptors()` from
+  per frame slot, written by `RayTracingResources::writeDescriptors()`
+  (via `VulkanContext::writeRtDescriptors()`) from
   an `RtDescriptorResources` struct. The push range is RAYGEN-only and
   sized per pipeline: `RtCameraPush {invView, invProj}` (128 B, RT
   Debug), `RtShadowPush {invView, invProj, lightDir}` (144 B, RT
   shadows) or `RtGiPush` (192 B, RT GI: + sun radiance, ground albedo,
   frame index, rays per pixel).
-- **Geometry table** (`rtGeometryTable_`, Phase 25): `kRtGeometryEntries`
+- **Geometry table** (`RayTracingResources::geometryTable_`, Phase 25): `kRtGeometryEntries`
   (4) × `RtGeometryEntry {vertexAddr, indexAddr}` — one per LOD, plus the
   ground plane (Phase 26) — HOST_VISIBLE | HOST_COHERENT, written once. Closest-hit picks the entry by the LOD in
   `instanceCustomIndex` and reads triangle vertices through
@@ -1114,14 +1127,15 @@ irradiance cubemap, plus an optional ground plane.
   (`rtShadowImage` in `pbr.glsl`), which every lit fragment shader binds.
   `resizeSceneTarget()` recreates it and rewrites that binding. Created
   cleared and in `SHADER_READ_ONLY_OPTIMAL`, so it's valid to sample even
-  on frames where the RT pass doesn't run. Phase 26's `rtGiImage_`
+  on frames where the RT pass doesn't run. Phase 26's GI image
+  (`rt().giImage()`)
   follows the same rules as IBL set binding 4 (`rtGiImage` in
   `pbr.glsl`); `IBLDescriptor::updateRtImages()` rewrites both bindings
   on resize.
 - **Frame**: `FrameRenderer::recordRayTracingPass()` runs between
   Compute and Shadow: TLAS build → AS barrier → image to `GENERAL` →
   `RayTracingPass` (bind, push, `vkCmdTraceRaysKHR`) → image back to
-  `SHADER_READ_ONLY_OPTIMAL`. It records nothing unless `rtReady() &&
+  `SHADER_READ_ONLY_OPTIMAL`. It records nothing unless `rt().ready() &&
   (rtDebugEnabled() || rtShadowsActive() || rtGiActive())` (all default
   off), so by default rendering is unchanged. With RT shadows active the
   shadow pipeline writes the RT image (it takes precedence over RT
@@ -1139,7 +1153,7 @@ irradiance cubemap, plus an optional ground plane.
   where G agrees with the fragment's own camera distance (tolerance
   `0.02·d + 0.05`); otherwise — LOD1/LOD2 silhouettes the LOD0 TLAS
   doesn't match, sky pixels — it falls back to `calcShadow()`. Created
-  only when `maxPushConstantsSize >= 144` (`rtShadowsAvailable()`).
+  only when `maxPushConstantsSize >= 144` (`rt().shadowsAvailable()`).
 - **RT GI** (Phase 26, `shaders/rtGI.rgen` + the RT-shadow closest-hit
   and miss shaders): primary ray as above, then N cosine-weighted bounce
   rays (`rtGiRaysPerPixel()`, 1–16, default 4). Miss → environment
@@ -1149,7 +1163,7 @@ irradiance cubemap, plus an optional ground plane.
   = 1` tells `pbr.glsl`'s `sceneIrradiance()` to use it where
   `rtDistanceAgrees()` (the shared test `sceneShadow()` also uses), and
   the irradiance cubemap elsewhere. Created only when
-  `maxPushConstantsSize >= 192` (`rtGiAvailable()`). No denoising yet.
+  `maxPushConstantsSize >= 192` (`rt().giAvailable()`). No denoising yet.
 - **Ground plane** (Phase 26, `GroundPlane`): static quad at y = −11,
   own vertex/index/instance buffers, UBO + descriptor (projectile
   pattern) and BLAS. Drawn in GeometryPass with the opaque `pipeline_`
@@ -1216,12 +1230,13 @@ Application
     │     (shadow pass's light-frustum-culled instance set, same shape as a
     │      single LOD's {VisibleInstanceBuffer, IndirectDrawBuffer} - see
     │      "Light-frustum culling for the shadow pass" module notes)
-    ├── blas_[3] / tlas_ / rtDescriptor_ / rtDebugPipeline_ / rtShadowPipeline_ /
-    │     rtGiPipeline_ / rtGeometryTable_ (Phase 24/25/26 - only created when
+    ├── rt_ : RayTracingResources (split step 4, §51) {
+    │     blas_[3] / tlas_ / descriptor_ / debugPipeline_ / shadowPipeline_ /
+    │     giPipeline_ / geometryTable_ (Phase 24/25/26 - only created when
     │     VulkanDevice::rayTracingSupported(); see "Ray tracing" module notes)
-    ├── rtImage_ / rtGiImage_ (RT output + RT GI images - created
+    │     image_ / giImage_ (RT output + RT GI images - created
     │     unconditionally since Phase 25/26, because they are also
-    │     ibl_.descriptor()'s set 1 bindings 3/4)
+    │     ibl_.descriptor()'s set 1 bindings 3/4) }
     ├── groundPlane_ (Phase 26 - optional floor: own mesh/instance buffer,
     │     UBO+descriptor, BLAS with RT; see "Ray tracing" module notes)
     ├── culling_: computePipelineCoarse_ / clusterBuffer_ / clusterVisibleCameraBuffer_ /
@@ -1247,7 +1262,7 @@ Application
     │     baked-once specular-prefiltered mip-chain cubemap + BRDF LUT,
     │     bundled with irradianceCubemap_ into iblDescriptor_ bound as
     │     pipeline_'s set 1 - IBL is now complete; Phase 25 added binding 3,
-    │     rtImage_, for RT shadows; Phase 26 binding 4, rtGiImage_, for RT GI)
+    │     rt_.image(), for RT shadows; Phase 26 binding 4, rt_.giImage(), for RT GI)
     ├── sceneDataBuffer_ (shared UBO: light direction/color/intensity, camera pos,
     │     lightViewProj, shadow bias — bound at binding 2 on both descriptor_ and
     │     projectileDescriptor_, now also read by the vertex stage)
@@ -1373,7 +1388,7 @@ Write timestamp 1 (BOTTOM_OF_PIPE) — closes the Culling interval
         │
 Memory Barrier (SHADER_WRITE → VERTEX_ATTRIBUTE_READ | INDIRECT_COMMAND_READ)
         │
-if rtReady() && (rtDebugEnabled() || rtShadowsActive()):
+if rt().ready() && (rtDebugEnabled() || rtShadowsActive()):
    recordRayTracingPass() (Phase 24/25) —
    VulkanTlas::recordBuild(slot, buildRtInstances()) → barrier
    (AS_BUILD write → RAY_TRACING_SHADER read) → RT image UNDEFINED →

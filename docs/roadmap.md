@@ -1354,7 +1354,12 @@ been re-tested by chance.
      buffers now allocated before the per-LOD buffers.
      0 validation lines incl. an RT-shadows resize run, 0 px A/B,
      self-test checksum unchanged, see TECHNICAL_NOTES §51.
-   - [ ] (4) ray tracing
+   - [x] (4) ray tracing: `RayTracingResources` behind
+     `VulkanContext::rt()` (BLAS/TLAS, RT images, descriptor sets,
+     geometry table, pipelines, availability flags);
+     `buildRtInstances()` stays in `VulkanContext`. 0 validation lines
+     incl. RT GI resize and `-DisableRt`, 0 px A/B incl. the RT Debug
+     view, see TECHNICAL_NOTES §51.
    - [ ] ImGui panel out of `FrameRenderer::init()`
 
 **Disputed item still pending:** `visibleInstanceBufferSpecial`/

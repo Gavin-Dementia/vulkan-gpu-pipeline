@@ -4032,6 +4032,39 @@ init/cleanup. The 4 pixel-stable shots stayed at 0 differing pixels, the
 self-test checksum stayed `0x8965ce179624ce49`, and the GPU Culling
 Stats panel numbers matched the baseline.
 
+**Step 4 done (2026-12-06): ray tracing.** The BLAS, TLAS, RT shadow
+and GI output images, RT descriptor sets, geometry table, the debug/
+shadow/GI pipelines and the three availability flags moved into
+`RayTracingResources` (`vulkan/context/`), owned by `VulkanContext` as
+`rt()`. Step 4 came last because RT is the group most tied to the rest:
+- **Images created without RT.** They are the IBL set's bindings 3/4, so
+  `createImages()` runs in `initEnvironment()` before
+  `ibl_.createDescriptor()` whether or not RT exists, and
+  `resizeSceneTarget()` calls `recreateImages()` before refreshing the
+  IBL bindings and (with RT) the RT descriptor sets.
+- **BLAS built in the LOD loop.** Each LOD's vertex/index counts go out
+  of scope after its loop iteration, so `buildBlas(lod, ...)` is called
+  there; `create()` (TLAS, geometry table, descriptor sets, pipelines)
+  runs at the old point after the ground plane and takes the geometry
+  table entries and the IBL environment/irradiance views as arguments.
+- **`buildRtInstances()` stays in `VulkanContext`.** It turns scene
+  positions, spin, projectile, ground-plane setting and the BLAS
+  addresses into TLAS instances; like `lightViewProj()`, it reads scene
+  state, not RT resources. `writeRtDescriptors()` stays as a 4-line
+  forwarder that adds `ibl_`'s cubemaps.
+
+Verification added three RT runs to the scripted suite: GI on, the RT
+Debug view, and GI on followed by two resizes. The RT Debug shot is
+pixel-stable (0 px between two baseline runs, viewport and full window),
+so it joins the pixel A/B. The GI shot is not: `rtGI.rgen` seeds its
+random bounce directions from `frameCounter_`, which keeps advancing
+while `RENDERER_START_PAUSED` holds the scene, so two identical runs
+differ by ~480k pixels of noise. It is judged by exit code (validation)
+and by eye. Result: 9/9 runs with 0 validation lines (including
+`-DisableRt`), 0 px for every pixel-stable shot including the RT Debug
+panel, the same `[RT] BLAS built: 968 / 289 / 76` line, and the
+unchanged sim self-test checksum.
+
 **Caveat about the tool.** The AST graph resolves only the first link of
 a chained call: `context->camera().getViewMatrix()` produces an edge to
 `camera()` but none to `Camera::getViewMatrix()`. "Who calls X" questions
@@ -4208,9 +4241,9 @@ search.
   assignment, bypassing the `lod1 >= lod2` invariant). Step 2 done
   (2026-12-06): scene simulation moved to `SceneSimulation`. Step 3 done
   (2026-12-06): shadow map, IBL and culling resources moved to
-  `ShadowResources`/`IblResources`/`CullingResources`. Still open: ray
-  tracing (step 4) and moving the ImGui panel out of
-  `FrameRenderer::init()`.
+  `ShadowResources`/`IblResources`/`CullingResources`. Step 4 done
+  (2026-12-06): ray tracing moved to `RayTracingResources`. Still open:
+  moving the ImGui panel out of `FrameRenderer::init()`.
 
 ---
 
