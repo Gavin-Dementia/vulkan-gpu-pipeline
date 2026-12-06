@@ -206,7 +206,7 @@ void FrameRenderer::init(VulkanContext& ctx)
     // of the RT output image against this frame slot's TLAS. The TLAS
     // build and the image layout transitions around it live in
     // recordRayTracingPass(), which also gates the whole stage - this
-    // lambda only ever runs when rtReady() && (rtDebugEnabled() ||
+    // lambda only ever runs when rt().ready() && (rtDebugEnabled() ||
     // RT shadows active). Phase 25: with RT shadows active the shadow
     // pipeline takes precedence (the image then holds visibility/distance
     // for pbr.glsl's sceneShadow(), and RT Debug just displays it).
@@ -217,12 +217,12 @@ void FrameRenderer::init(VulkanContext& ctx)
         [this](VkCommandBuffer cmd)
         {
             const bool shadows = rtShadowsActive();
-            VkDescriptorSet set = context->rtDescriptor().set(currentFrame);
+            VkDescriptorSet set = context->rt().descriptor().set(currentFrame);
 
             // Same view/projection the scene pass uses this frame; the RT
             // images are always sized to sceneColorTarget_, so their aspect
             // ratio is the scene's.
-            VkExtent2D ext = context->rtImage().extent();
+            VkExtent2D ext = context->rt().image().extent();
             float aspect = static_cast<float>(ext.width) / static_cast<float>(ext.height);
 
             const glm::mat4 invView = glm::inverse(context->camera().getViewMatrix());
@@ -233,7 +233,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // no barrier between the two.
             if (rtGiActive())
             {
-                auto& gi = context->rtGiPipeline();
+                auto& gi = context->rt().giPipeline();
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, gi.get());
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, gi.layout(),
                                         0, 1, &set, 0, nullptr);
@@ -255,7 +255,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             if (!shadows && !context->settings().rtDebugEnabled())
                 return;
 
-            auto& pipe = shadows ? context->rtShadowPipeline() : context->rtDebugPipeline();
+            auto& pipe = shadows ? context->rt().shadowPipeline() : context->rt().debugPipeline();
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.get());
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipe.layout(),
                                     0, 1, &set, 0, nullptr);
@@ -967,7 +967,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             {
                 const auto& timing = stats_.gpu;
                 ImGui::Text("Culling (Compute): %.3f", timing.cullingMs);
-                if (context->rtReady())
+                if (context->rt().ready())
                     ImGui::Text("Ray Tracing:       %.3f", timing.rayTracingMs);
                 else
                     ImGui::Text("Ray Tracing:       N/A");
@@ -1008,7 +1008,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // falling back to the shadow map where RT and raster disagree
             // about the visible surface (see pbr.glsl sceneShadow()).
             {
-                const bool available = context->rtShadowsAvailable();
+                const bool available = context->rt().shadowsAvailable();
                 int mode = (available && context->settings().rtShadowsEnabled()) ? 1 : 0;
                 const char* modes[] = { "Shadow map", "Ray traced" };
                 if (!available)
@@ -1026,7 +1026,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                     ImGui::EndDisabled();
                     if (context->device().rayTracingForceDisabled())
                         ImGui::TextWrapped("Ray tracing disabled (RENDERER_DISABLE_RT=1)");
-                    else if (!context->rtReady())
+                    else if (!context->rt().ready())
                         ImGui::TextWrapped("Ray tracing not supported on %s", context->device().deviceName());
                     else
                         ImGui::TextWrapped("RT shadows unavailable (push constant limit)");
@@ -1038,7 +1038,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // and raster agree about the visible surface (pbr.glsl
             // sceneIrradiance()). Specular IBL is unchanged.
             {
-                const bool available = context->rtGiAvailable();
+                const bool available = context->rt().giAvailable();
                 int mode = (available && context->settings().rtGiEnabled()) ? 1 : 0;
                 const char* modes[] = { "IBL irradiance", "Ray traced (1 bounce)" };
                 if (!available)
@@ -1059,7 +1059,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                     ImGui::EndDisabled();
                     if (context->device().rayTracingForceDisabled())
                         ImGui::TextWrapped("Ray tracing disabled (RENDERER_DISABLE_RT=1)");
-                    else if (!context->rtReady())
+                    else if (!context->rt().ready())
                         ImGui::TextWrapped("Ray tracing not supported on %s", context->device().deviceName());
                     else
                         ImGui::TextWrapped("RT GI unavailable (push constant limit)");
@@ -1093,7 +1093,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // raster Viewport - including after a blast and while spinning -
             // before any RT lighting depends on it.
             ImGui::Begin("RT Debug");
-            if (context->rtReady())
+            if (context->rt().ready())
             {
                 bool rtDebug = context->settings().rtDebugEnabled();
                 if (ImGui::Checkbox("Enable RT Debug View", &rtDebug))
@@ -1101,7 +1101,7 @@ void FrameRenderer::init(VulkanContext& ctx)
 
                 if (rtDebug)
                 {
-                    ImGui::Text("TLAS instances: %u", context->tlas().lastInstanceCount());
+                    ImGui::Text("TLAS instances: %u", context->rt().tlas().lastInstanceCount());
                     // Phase 25 - with RT shadows on, the shadow pipeline
                     // owns the RT image (it's what raster reads), so this
                     // view shows that buffer instead of instance colors.
@@ -1109,7 +1109,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                         ImGui::TextWrapped("Showing RT shadow buffer (R = lit, G = distance)");
 
                     // Fit to the panel width at the Viewport's aspect ratio.
-                    VkExtent2D ext = context->rtImage().extent();
+                    VkExtent2D ext = context->rt().image().extent();
                     float w = ImGui::GetContentRegionAvail().x;
                     float h = w * static_cast<float>(ext.height) / static_cast<float>(ext.width);
                     ImGui::Image((ImTextureID)(intptr_t)rtDebugSet_, ImVec2(w, h));
@@ -1156,13 +1156,13 @@ void FrameRenderer::init(VulkanContext& ctx)
 
     // Phase 24 - "RT Debug" window preview of the RT output image. Only
     // exists when RT is available; the window shows a text notice otherwise.
-    if (context->rtReady())
+    if (context->rt().ready())
     {
         rtDebugSet_ = ImGui_ImplVulkan_AddTexture(
-            context->rtImage().sampler(), context->rtImage().view(),
+            context->rt().image().sampler(), context->rt().image().view(),
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         rtGiDebugSet_ = ImGui_ImplVulkan_AddTexture(
-            context->rtGiImage().sampler(), context->rtGiImage().view(),
+            context->rt().giImage().sampler(), context->rt().giImage().view(),
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
@@ -1260,10 +1260,10 @@ void FrameRenderer::recordComputePass(VkCommandBuffer cmd)
 void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
 {
     const bool gi = rtGiActive();
-    if (!context->rtReady() || !(context->settings().rtDebugEnabled() || rtShadowsActive() || gi))
+    if (!context->rt().ready() || !(context->settings().rtDebugEnabled() || rtShadowsActive() || gi))
         return;
 
-    context->tlas().recordBuild(cmd, currentFrame, context->buildRtInstances());
+    context->rt().tlas().recordBuild(cmd, currentFrame, context->buildRtInstances());
 
     // TLAS build writes -> ray tracing shader reads of that TLAS.
     VkMemoryBarrier asBarrier{};
@@ -1291,8 +1291,8 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     const bool writesRtImage = rtShadowsActive() || context->settings().rtDebugEnabled();
     std::array<VkImage, 2> targets{};
     uint32_t imgCount = 0;
-    if (writesRtImage) targets[imgCount++] = context->rtImage().image();
-    if (gi)            targets[imgCount++] = context->rtGiImage().image();
+    if (writesRtImage) targets[imgCount++] = context->rt().image().image();
+    if (gi)            targets[imgCount++] = context->rt().giImage().image();
 
     std::array<VkImageMemoryBarrier, 2> imgs{};
     for (uint32_t i = 0; i < imgCount; i++)
@@ -1601,7 +1601,7 @@ void FrameRenderer::drawFrame()
         {
             ImGui_ImplVulkan_RemoveTexture(rtDebugSet_);
             rtDebugSet_ = ImGui_ImplVulkan_AddTexture(
-                context->rtImage().sampler(), context->rtImage().view(),
+                context->rt().image().sampler(), context->rt().image().view(),
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         // Phase 26 - and the GI image.
@@ -1609,7 +1609,7 @@ void FrameRenderer::drawFrame()
         {
             ImGui_ImplVulkan_RemoveTexture(rtGiDebugSet_);
             rtGiDebugSet_ = ImGui_ImplVulkan_AddTexture(
-                context->rtGiImage().sampler(), context->rtGiImage().view(),
+                context->rt().giImage().sampler(), context->rt().giImage().view(),
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         resizePending_ = false;

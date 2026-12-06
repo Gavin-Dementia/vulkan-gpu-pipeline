@@ -7,9 +7,9 @@
 // docs/TECHNICAL_NOTES.md §51). Plain values with get/set, no GPU
 // resources: owned by VulkanContext (VulkanContext::settings()), read
 // and written by FrameRenderer's passes and ImGui panel. Capabilities
-// (rtReady(), rtShadowsAvailable(), rtGiAvailable()) and anything that
-// needs mesh data (resetLod2ScreenSizeToMeshDefault()) stay in
-// VulkanContext. Every setter keeps the clamp/invariant it had there.
+// (rt().ready(), rt().shadowsAvailable(), rt().giAvailable() - see
+// RayTracingResources) and anything that needs mesh data
+// (resetLod2ScreenSizeToMeshDefault()) stay with VulkanContext. Every setter keeps the clamp/invariant it had there.
 class RenderSettings
 {
 public:
@@ -126,7 +126,7 @@ public:
     void setRtDebugEnabled(bool on)  { rtDebugEnabled_ = on; }
 
     // "Shadows: Shadow map / Ray traced" (Lighting window). Default off =
-    // shadow map. Only takes effect when VulkanContext::rtShadowsAvailable().
+    // shadow map. Only takes effect when rt().shadowsAvailable().
     bool rtShadowsEnabled() const     { return rtShadowsEnabled_; }
     void setRtShadowsEnabled(bool on) { rtShadowsEnabled_ = on; }
 
@@ -138,7 +138,7 @@ public:
 
     // Phase 26 - "Indirect diffuse: IBL irradiance / Ray traced (1 bounce)"
     // (Lighting window). Only takes effect when
-    // VulkanContext::rtGiAvailable(). Default off.
+    // rt().giAvailable(). Default off.
     bool rtGiEnabled() const       { return rtGiEnabled_; }
     void setRtGiEnabled(bool on)   { rtGiEnabled_ = on; }
     // Bounce rays per pixel per frame (no denoising until Phase 27).

@@ -44,6 +44,7 @@
 #include "vulkan/context/ShadowResources.h"
 #include "vulkan/context/IblResources.h"
 #include "vulkan/context/CullingResources.h"
+#include "vulkan/context/RayTracingResources.h"
 
 
 class VulkanContext
@@ -252,33 +253,12 @@ public:
     SceneSimulation&       scene()       { return scene_; }
     const SceneSimulation& scene() const { return scene_; }
 
-    // Phase 24 - ray tracing. rtReady() is false whenever the GPU lacks RT
-    // (or RENDERER_DISABLE_RT=1), in which case none of the RT objects
-    // below exist and nothing may touch them.
-    bool rtReady() const { return rtReady_; }
-    VulkanTlas& tlas() { return tlas_; }
-    const VulkanBlas& blas(int lod) const { return blas_[lod]; }
-    VulkanRtImage&            rtImage()           { return rtImage_; }
-    RayTracingDescriptor&     rtDescriptor()      { return rtDescriptor_; }
-    VulkanRayTracingPipeline& rtDebugPipeline()   { return rtDebugPipeline_; }
-    VulkanRayTracingPipeline& rtShadowPipeline()  { return rtShadowPipeline_; }
-    // Phase 26 - one-bounce diffuse GI output (rgb = indirect irradiance,
-    // a = primary hit distance). Like rtImage_, it exists with or without
-    // RT (IBL set binding 4).
-    VulkanRtImage&            rtGiImage()         { return rtGiImage_; }
-    VulkanRayTracingPipeline& rtGiPipeline()      { return rtGiPipeline_; }
-
-    // Phase 25 - RT shadows are available only when rtReady() and the
-    // shadow pipeline could be created (its 144-byte push constant needs
-    // maxPushConstantsSize > the guaranteed 128).
-    bool rtShadowsAvailable() const { return rtReady_ && rtShadowPipelineReady_; }
-
-    // Phase 26 - "Indirect diffuse: IBL irradiance / Ray traced (1 bounce)"
-    // (Lighting window). Available only when rtReady() and the GI
-    // pipeline could be created (its 192-byte push constant needs
-    // maxPushConstantsSize above the guaranteed 128). The toggles
-    // themselves (RT debug/shadows/GI) are in RenderSettings.
-    bool rtGiAvailable() const     { return rtReady_ && rtGiPipelineReady_; }
+    // Phase 24-26 ray tracing: BLAS/TLAS, RT shadow + GI output images,
+    // RT descriptor sets, geometry table, debug/shadow/GI pipelines and
+    // their availability (ready(), shadowsAvailable(), giAvailable()) -
+    // see RayTracingResources.h (split step 4, docs/TECHNICAL_NOTES.md
+    // §51). Without RT, only the two output images exist.
+    RayTracingResources&   rt()                { return rt_; }
 
     // TLAS instances for this frame, built from the same CPU state
     // updateInstanceSimulation() uploads to culling_.objectBuffer() (so RT matches
@@ -311,7 +291,8 @@ private:
     // prefiltered cubemaps and the BRDF LUT (one one-shot command buffer:
     // 6 procedural-sky draws, a barrier, 6 irradiance-convolution draws, a
     // barrier, 30 specular-prefilter draws (5 mips x 6 faces), a barrier,
-    // 1 BRDF LUT draw, a barrier). Then creates the RT images, the IBL
+    // 1 BRDF LUT draw, a barrier). Then creates the RT images
+    // (rt_.createImages()), the IBL
     // descriptor set (ibl_.createDescriptor(), bindings 3/4 = RT images)
     // and skyboxPipeline_. Called from inside initCore() itself (not from
     // init()) - right after sceneFramebuffer_.create() (needs
@@ -330,25 +311,11 @@ private:
     std::array<LODMesh, 3> lods_;
 
     // Phase 26 - writes both frame slots' RT descriptor sets (TLAS, RT
-    // images, geometry table, environment/irradiance cubemaps).
+    // images, geometry table, environment/irradiance cubemaps): forwards
+    // ibl_'s cubemaps to rt_.writeDescriptors().
     void writeRtDescriptors();
 
-    // Phase 24 - one BLAS per LOD mesh (built once), one per-frame-slot
-    // TLAS. Only created when device_.rayTracingSupported().
-    std::array<VulkanBlas, 3> blas_;
-    VulkanTlas                tlas_;
-    VulkanRtImage             rtImage_;          // sized to sceneColorTarget_
-    RayTracingDescriptor      rtDescriptor_;
-    VulkanRayTracingPipeline  rtDebugPipeline_;
-    VulkanRayTracingPipeline  rtShadowPipeline_;   // Phase 25
-    VulkanRtImage             rtGiImage_;          // Phase 26, sized to sceneColorTarget_
-    VulkanRayTracingPipeline  rtGiPipeline_;       // Phase 26
-    bool                      rtGiPipelineReady_ = false;
-    bool                      rtShadowPipelineReady_ = false;
-    // Phase 25 - RtGeometryEntry[3] (lods_[i] vertex/index device
-    // addresses), RT set binding 2. HOST_VISIBLE|HOST_COHERENT, written once.
-    VulkanBuffer              rtGeometryTable_;
-    bool                      rtReady_ = false;
+    RayTracingResources       rt_;
     float boundingSphereRadius_ = 0.0f;   // computed from LOD0's mesh bounds, see initSceneData()
 
     GLFWwindow* window_ = nullptr;

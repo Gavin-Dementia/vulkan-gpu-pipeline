@@ -93,7 +93,7 @@ private:
     void readbackFrameStats(const FrameContext& frame);
     void recordComputePass(VkCommandBuffer cmd);
     // Phase 24 - TLAS build + RayTracingPass + the RT images' layout
-    // transitions. A no-op unless rtReady() && (rtDebugEnabled() ||
+    // transitions. A no-op unless rt().ready() && (rtDebugEnabled() ||
     // rtShadowsActive() || rtGiActive()).
     void recordRayTracingPass(VkCommandBuffer cmd);
 
@@ -101,13 +101,13 @@ private:
     // the RT pass's pipeline choice and SceneData.shadowParams.w.
     bool rtShadowsActive() const
     {
-        return context->rtShadowsAvailable() && context->settings().rtShadowsEnabled();
+        return context->rt().shadowsAvailable() && context->settings().rtShadowsEnabled();
     }
     // Phase 26 - RT GI requested and available this frame. Drives the GI
     // trace in RayTracingPass and SceneData.lightDirection.w.
     bool rtGiActive() const
     {
-        return context->rtGiAvailable() && context->settings().rtGiEnabled();
+        return context->rt().giAvailable() && context->settings().rtGiEnabled();
     }
     void recordShadowPass(VkCommandBuffer cmd);
     void recordRefractionCopy(VkCommandBuffer cmd);
