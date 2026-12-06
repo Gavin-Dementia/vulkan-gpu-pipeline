@@ -1329,7 +1329,8 @@ Mixed Materials + Grid Alpha < 1 + active-projectile combination, since
 that's the exact case the bug affected and the one least likely to have
 been re-tested by chance.
 
-5. **`VulkanContext` split - planned (2026-12-05).** A code-graph
+5. **`VulkanContext` split - step 1 done (2026-12-06), steps 2-4
+   planned.** A code-graph
    analysis (`docs/TECHNICAL_NOTES.md` §51) showed `VulkanContext`
    holding both Vulkan resource ownership and ~25 UI-tunable render
    settings, scene-simulation state, and frame stats that only
@@ -1339,6 +1340,13 @@ been re-tested by chance.
    last, because of its coupling to `buildRtInstances()` and
    `resizeSceneTarget()`. Also on the list: move the ImGui panel out of
    `FrameRenderer::init()`'s ~410-line lambda.
+   - [x] (1) `FrameStats` in `FrameRenderer`, `RenderSettings` behind
+     `VulkanContext::settings()`; LOD2 startup default now goes through
+     its setter. Pixel-identical (0 px A/B), see TECHNICAL_NOTES §51.
+   - [ ] (2) scene simulation
+   - [ ] (3) resource sub-objects (IBL, culling, shadow map)
+   - [ ] (4) ray tracing
+   - [ ] ImGui panel out of `FrameRenderer::init()`
 
 **Disputed item still pending:** `visibleInstanceBufferSpecial`/
 `indirectDrawBufferSpecial`'s always-on worst-case allocation - not yet

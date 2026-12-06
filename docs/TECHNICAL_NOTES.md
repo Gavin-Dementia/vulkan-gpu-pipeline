@@ -3920,6 +3920,42 @@ LOD2 mesh with more triangles than LOD1 would silently cross the
 thresholds. Routing it through the setter (part of the settings split)
 closes it.
 
+**Step 1 done (2026-12-06).** Two moves, no behavior change:
+- Frame stats: the LOD visible counts, the coarse-pass cluster counts and
+  `GpuTiming` became a `FrameStats` struct (`frame/FrameStats.h`), held
+  as `FrameRenderer::stats_`. `readbackFrameStats()` still writes it
+  after the fence wait, and the ImGui panel still reads it in the same
+  frame; only the storage moved.
+- Render settings: light direction/color/intensity, shadow bias, both LOD
+  thresholds, grid alpha, transparency sort, textures, refraction + IOR,
+  mixed materials + stride, ground plane on/off + albedo, and the RT
+  debug/shadow/GI toggles (+ rays per pixel, fallback-debug tints) moved
+  into a header-only `RenderSettings` class, owned by `VulkanContext` and
+  reached through `settings()`. Names, defaults and clamps are
+  unchanged; about 80 `FrameRenderer` call sites became
+  `context->settings().X()`. Default member initializers only, so
+  `initEnvironment()`'s sun-disk bake still sees the default light
+  direction.
+
+What deliberately stayed in `VulkanContext`:
+- `sceneColorEverRendered`: `resizeSceneTarget()` resets it, so it
+  describes the scene target's state, not a frame statistic.
+- `rtReady()`/`rtShadowsAvailable()`/`rtGiAvailable()`: capabilities,
+  not settings. `FrameRenderer::rtShadowsActive()`/`rtGiActive()` now
+  combine a capability from `VulkanContext` with a toggle from
+  `settings()`.
+- `resetLod2ScreenSizeToMeshDefault()` and `groundPlane()`: they need
+  mesh triangle counts / own GPU geometry.
+- Collision radius, restitution, the deltaTime clamp and spin: these
+  belong to the scene-simulation group, step 2.
+
+The LOD2 startup default now goes through `setLod2ScreenSize()`, which
+closes the invariant bypass above. Verification: 5 scripted
+`tools/verify` runs (default, LOD2 slider, ground plane, RT shadows,
+`-DisableRt` resize), 0 validation lines, 0 differing viewport pixels
+against the pre-split baseline for every pixel-stable shot after each of
+the two commits, and identical GPU Culling Stats panel numbers.
+
 **Caveat about the tool.** The AST graph resolves only the first link of
 a chained call: `context->camera().getViewMatrix()` produces an edge to
 `camera()` but none to `Camera::getViewMatrix()`. "Who calls X" questions
@@ -4090,11 +4126,12 @@ search.
   fully opaque RT shadows; shadows are hard (one ray, no soft penumbra);
   the TLAS is fully rebuilt every frame rather than refit.
 - **`VulkanContext` mixes resource ownership with per-frame state**
-  (§51). A split is planned, settings and frame stats first. Latent
-  issue found by that analysis: `initSceneData()` sets the LOD2
-  screen-size threshold by direct assignment, bypassing the `lod1 >= lod2`
-  invariant the setters enforce. Harmless with the shipped meshes; fixed
-  when the settings move behind `RenderSettings`.
+  (§51). Step 1 done (2026-12-06): frame stats moved to `FrameRenderer`,
+  render settings to `RenderSettings`. That also fixed the latent LOD2
+  issue the analysis found (`initSceneData()` set the threshold by direct
+  assignment, bypassing the `lod1 >= lod2` invariant). Still open: scene
+  simulation (step 2), resource sub-objects (step 3), ray tracing
+  (step 4), and moving the ImGui panel out of `FrameRenderer::init()`.
 
 ---
 

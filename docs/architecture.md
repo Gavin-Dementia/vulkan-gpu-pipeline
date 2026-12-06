@@ -20,6 +20,9 @@ Application                     — input polling, deltaTime, world-sim tick
 │                                  re-uploads objectBuffer_ every frame
 ├── VulkanContext::updateSpin()   accumulated angle, T pauses/resumes
 └── VulkanContext
+    ├── settings()              RenderSettings — UI-tunable plain values
+    │                            (light, LOD thresholds, material/RT
+    │                            toggles), TECHNICAL_NOTES §51
     ├── initCore()              instance → device → swapchain → depth →
     │                            renderpass → pipeline (+ push-constant
     │                            range) → framebuffer; sceneDataBuffer_ +
@@ -142,6 +145,22 @@ before this split — see `TECHNICAL_NOTES.md` §11):
   kept alive here rather than freed — see "Grid collision + scatter"
   below.
 
+**Settings vs. resources (split step 1, `TECHNICAL_NOTES.md` §51).**
+The UI-tunable render settings — light direction/color/intensity,
+shadow bias, LOD screen-size thresholds, grid alpha, transparency sort,
+textures, refraction + IOR, mixed materials + stride, ground plane
+on/off + albedo, and the RT debug/shadow/GI toggles — live in a
+header-only `RenderSettings` (`include/vulkan/RenderSettings.h`) that
+`VulkanContext` owns and exposes as `settings()`; every getter/setter
+keeps its name and clamp. `VulkanContext` keeps the GPU resources those
+settings select, the RT capability checks (`rtReady()`,
+`rtShadowsAvailable()`, `rtGiAvailable()`), and
+`resetLod2ScreenSizeToMeshDefault()` (it needs the mesh triangle
+counts). Per-frame readback stats (LOD/cluster visible counts, GPU
+timing) are not here at all: they are a `FrameStats` member of
+`FrameRenderer` (`include/vulkan/frame/FrameStats.h`), written by
+`readbackFrameStats()` and read by its ImGui panel.
+
 ### Grid collision + scatter (Phase 7 milestone 2)
 
 `objectBuffer_` — the same 343-entry bounding-sphere buffer
@@ -262,7 +281,7 @@ those flat values:
 
 Tunable at runtime via an ImGui "Lighting" window (direction/color/
 intensity/shadow-bias sliders) — `FrameRenderer`'s `ImGuiPass` lambda
-mutates `VulkanContext`'s light state directly.
+mutates `context->settings()` (`RenderSettings`) directly.
 
 ### Image-Based Lighting (Milestones 1-3: cubemap infra + procedural sky + diffuse irradiance + specular prefilter/BRDF LUT)
 

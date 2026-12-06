@@ -97,7 +97,8 @@ vulkan-gpu-pipeline/
 │       ├── descriptor/        VulkanDescriptor, ComputeDescriptor,
 │       │                      CubeSamplerDescriptor, IBLDescriptor
 │       ├── device/            VulkanDevice
-│       ├── frame/             FrameContext, FrameRenderer, FrameGraph
+│       ├── RenderSettings.h   UI-tunable render settings (owned by VulkanContext)
+│       ├── frame/             FrameContext, FrameRenderer, FrameGraph, FrameStats
 │       ├── instance/          InstanceData (per-instance vertex attribute)
 │       ├── lighting/          SceneData, MaterialPushConstants
 │       ├── pipeline/          VulkanPipeline, VulkanComputePipeline, VulkanShadowPipeline,
