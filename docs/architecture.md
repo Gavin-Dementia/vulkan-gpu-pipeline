@@ -13,16 +13,21 @@ This document describes the high-level architecture of the renderer.
 ```
 Application                     — input polling, deltaTime, world-sim tick
 ├── Camera::processInput()        WASD + Space/Ctrl + mouse-look (Shift reveals cursor for UI)
-├── Projectile::launch()/update() left-click fires, straight-line flight
+├── scene().projectile().launch()/update() left-click fires, straight-line flight
 ├── VulkanContext::updateInstanceSimulation()
-│                                  velocity+damping integration, projectile-
-│                                  vs-grid blast, mutual instance pushout,
-│                                  re-uploads objectBuffer_ every frame
-├── VulkanContext::updateSpin()   accumulated angle, T pauses/resumes
+│                                  scene().update(): velocity+damping
+│                                  integration, projectile-vs-grid blast,
+│                                  mutual instance pushout (SceneSimulation,
+│                                  CPU only); then re-uploads objectBuffer_
+│                                  every frame
+├── scene().updateSpin()          accumulated angle, T pauses/resumes
 └── VulkanContext
     ├── settings()              RenderSettings — UI-tunable plain values
     │                            (light, LOD thresholds, material/RT
     │                            toggles), TECHNICAL_NOTES §51
+    ├── scene()                 SceneSimulation — CPU scene simulation
+    │                            (instances, spin, collision params,
+    │                            deltaTime clamp, projectile), §51 step 2
     ├── initCore()              instance → device → swapchain → depth →
     │                            renderpass → pipeline (+ push-constant
     │                            range) → framebuffer; sceneDataBuffer_ +
@@ -104,7 +109,7 @@ Responsible for:
   `glfwWindowShouldClose` check)
 - Polling **R** (reset grid formation) and **T** (pause/resume grid
   spin), both edge-detected the same way as the click trigger, and
-  driving `VulkanContext::updateInstanceSimulation()`/`updateSpin()`
+  driving `VulkanContext::updateInstanceSimulation()`/`scene().updateSpin()`
   every frame (world-simulation state, not rendering state — kept here
   rather than inside a `FrameRenderer` pass)
 - Pausing the whole loop (`glfwWaitEvents()`, skipping `drawFrame()`
@@ -141,9 +146,10 @@ before this split — see `TECHNICAL_NOTES.md` §11):
   (343 entries, not duplicated per LOD), 3 parallel sets of
   {visible-instance buffer, indirect draw buffer} — one set per LOD
   level — frustum uniform buffer, compute descriptor set (8 bindings),
-  compute pipeline. `cachedInstances_` (the grid's rest positions) is
-  kept alive here rather than freed — see "Grid collision + scatter"
-  below.
+  compute pipeline. The initial object buffer is filled from
+  `scene().positions()` — `initSceneData()` hands the grid's rest
+  positions to `SceneSimulation::init()`, which keeps them for
+  `resetInstanceFormation()` (see "Grid collision + scatter" below).
 
 **Settings vs. resources (split step 1, `TECHNICAL_NOTES.md` §51).**
 The UI-tunable render settings — light direction/color/intensity,
@@ -161,6 +167,17 @@ timing) are not here at all: they are a `FrameStats` member of
 `FrameRenderer` (`include/vulkan/frame/FrameStats.h`), written by
 `readbackFrameStats()` and read by its ImGui panel.
 
+**Scene simulation (split step 2).** The CPU simulation — the grid's
+rest formation, live positions and blast velocities, the shared spin,
+collision radius, restitution, the deltaTime clamp and the projectile —
+lives in `SceneSimulation` (`include/core/SceneSimulation.h`, no Vulkan),
+owned by `VulkanContext` and exposed as `scene()`.
+`VulkanContext::updateInstanceSimulation(dt)` is a thin wrapper:
+`scene_.update(dt)`, then the `objectBuffer_`/`clusterBuffer_` uploads.
+`buildRtInstances()` and `lightViewProj()` read through `scene_`.
+`boundingSphereRadius_` stays in `VulkanContext` (mesh-derived, also used
+for culling); `SceneSimulation` keeps a copy for its separation distance.
+
 ### Grid collision + scatter (Phase 7 milestone 2)
 
 `objectBuffer_` — the same 343-entry bounding-sphere buffer
@@ -176,7 +193,9 @@ discrete-collision tradeoff (point check, not swept) is closed by §41.
 - `VulkanContext::updateInstanceSimulation(deltaTime)` — called once per
   frame from `Application::mainLoop()` (not from a `FrameRenderer` pass
   lambda — this is world-simulation state, not rendering state, and
-  keeps `deltaTime` where it already lives). Integrates
+  keeps `deltaTime` where it already lives). Runs `SceneSimulation::
+  update()` (everything below up to the re-upload) and then re-uploads
+  the GPU buffers. Integrates
   `instanceVelocities_` into `instanceCurrentPositions_` with damping,
   sweeps the active projectile's `[previousPosition(), position()]`
   segment (not just its end-of-frame point, see §41) against every
@@ -201,11 +220,11 @@ discrete-collision tradeoff (point check, not swept) is closed by §41.
   `setRestitution()` (default `0.3f`) is runtime-tunable via the "GPU
   Culling Stats" ImGui window's "Collision" section, same reasoning as
   `lod1ScreenSize()`/`lod2ScreenSize()`. See `TECHNICAL_NOTES.md` §21/§30.
-- `VulkanContext::resetInstanceFormation()` — restores
-  `instanceCurrentPositions_` from the permanent `cachedInstances_` rest
+- `SceneSimulation::resetInstanceFormation()` — restores
+  `instanceCurrentPositions_` from the permanent `restPositions_` rest
   formation and zeroes all velocities. Triggered by an edge-detected
   **R** keypress in `Application::mainLoop()`.
-- `VulkanContext::spinAngle()`/`updateSpin()`/`toggleSpinPaused()` — the
+- `SceneSimulation::spinAngle()`/`updateSpin()`/`toggleSpinPaused()` — the
   grid's shared rotation now advances an accumulated angle instead of
   reading `glfwGetTime()` directly, so a **T**-key pause/resume (added
   alongside this feature) freezes/resumes smoothly instead of snapping.
@@ -213,7 +232,8 @@ discrete-collision tradeoff (point check, not swept) is closed by §41.
 ### Projectile
 
 Plain C++ class (no Vulkan includes), owned as a value member of
-`VulkanContext`, mirroring `Camera`'s shape. `launch(origin, direction,
+`SceneSimulation` (`context->scene().projectile()`; it was a
+`VulkanContext` member until split step 2), mirroring `Camera`'s shape. `launch(origin, direction,
 speed)` sets it flying; `update(deltaTime)` records the pre-move
 position into `previousPosition_` before integrating position at
 constant velocity, and deactivates it after a fixed lifetime (~5s), or
@@ -1021,8 +1041,8 @@ irradiance cubemap, plus an optional ground plane.
   frame (`PREFER_FAST_BUILD`).
   `VulkanContext::buildRtInstances()` produces the instance list from the
   same CPU state that feeds `objectBuffer_`: every grid instance uses
-  **LOD0's** BLAS with `translate(instanceCurrentPositions_[i]) *
-  rotateY(spinAngle_)`; the projectile (while active) uses LOD2's BLAS;
+  **LOD0's** BLAS with `translate(scene_.positions()[i]) *
+  rotateY(scene_.spinAngle())`; the projectile (while active) uses LOD2's BLAS;
   the ground plane (while enabled, Phase 26) uses its own BLAS with
   `translate(0, kGroundY, 0)`. `instanceCustomIndex` bits 0–15 = object
   index (grid 0..342, projectile `OBJECT_COUNT` = 343, ground plane 344),
@@ -1163,9 +1183,9 @@ Application
     │     clusterVisibleLightBuffer_ (hierarchical culling's coarse pass -
     │     64 clusters, re-uploaded every frame like ObjectBuffer - see
     │     "Hierarchical / two-stage GPU culling" module notes)
-    ├── cachedInstances_ / instanceCurrentPositions_ / instanceVelocities_
-    │     (rest formation / live scatter state, all 343 entries — see
-    │      "Grid collision + scatter" module notes)
+    ├── scene_ (SceneSimulation: rest formation / live positions /
+    │     velocities, all 343 entries, spin, collision params, deltaTime
+    │     clamp, Projectile — see "Grid collision + scatter" module notes)
     ├── Material (material_ - bundles 4 VulkanTexture: albedo/normal/
     │     metallic-roughness/AO, see "Lighting" module notes)
     ├── environmentCubemap_ / skyboxDescriptor_ / skyboxPipeline_ (IBL
@@ -1182,7 +1202,6 @@ Application
     ├── sceneDataBuffer_ (shared UBO: light direction/color/intensity, camera pos,
     │     lightViewProj, shadow bias — bound at binding 2 on both descriptor_ and
     │     projectileDescriptor_, now also read by the vertex stage)
-    ├── Projectile (plain C++, position/direction/speed/lifetime)
     ├── projectileUniformBuffer_ / projectileDescriptor_ / projectileInstanceBuffer_
     │     (own UBO+descriptor+1-entry instance buffer — reuses lods_[2]'s mesh)
     └── Camera
@@ -1241,15 +1260,16 @@ glfwPollEvents() → if framebuffer is 0×0 (minimized), glfwWaitEvents()
 Poll input: WASD/Space/Ctrl/mouse-look, click (fire projectile), R (reset
             grid), T (toggle spin), Shift (reveal cursor for ImGui), Esc (quit)
         │
-Projectile::update(dt)              — flight, lifetime expiry
+scene().projectile().update(dt)     — flight, lifetime expiry
         │
 VulkanContext::updateInstanceSimulation(dt)
-   ├─ integrate velocity + damping into instanceCurrentPositions_
-   ├─ projectile-vs-grid blast check (one explosion per flight)
-   ├─ mutual instance-vs-instance overlap pushout (O(n²), every frame)
-   └─ re-upload objectBuffer_ from the updated positions
+   ├─ scene_.update(dt) (SceneSimulation, CPU only):
+   │    ├─ integrate velocity + damping into the live positions
+   │    ├─ projectile-vs-grid blast check (one explosion per flight)
+   │    └─ mutual instance-vs-instance overlap pushout (O(n²), every frame)
+   └─ re-upload objectBuffer_ / clusterBuffer_ from scene_.positions()
         │
-VulkanContext::updateSpin(dt)       — accumulated angle, skipped if paused
+scene().updateSpin(dt)              — accumulated angle, skipped if paused
         │
 ════════ FrameRenderer::drawFrame() ════════
         │

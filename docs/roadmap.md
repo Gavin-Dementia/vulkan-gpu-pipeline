@@ -1329,7 +1329,7 @@ Mixed Materials + Grid Alpha < 1 + active-projectile combination, since
 that's the exact case the bug affected and the one least likely to have
 been re-tested by chance.
 
-5. **`VulkanContext` split - step 1 done (2026-12-06), steps 2-4
+5. **`VulkanContext` split - steps 1-2 done (2026-12-06), steps 3-4
    planned.** A code-graph
    analysis (`docs/TECHNICAL_NOTES.md` §51) showed `VulkanContext`
    holding both Vulkan resource ownership and ~25 UI-tunable render
@@ -1343,7 +1343,11 @@ been re-tested by chance.
    - [x] (1) `FrameStats` in `FrameRenderer`, `RenderSettings` behind
      `VulkanContext::settings()`; LOD2 startup default now goes through
      its setter. Pixel-identical (0 px A/B), see TECHNICAL_NOTES §51.
-   - [ ] (2) scene simulation
+   - [x] (2) scene simulation: `SceneSimulation` (instances, spin,
+     collision params, deltaTime clamp, projectile) behind
+     `VulkanContext::scene()`; GPU upload stays in `VulkanContext`.
+     Verified by the new `RENDERER_SIM_SELFTEST` checksum (identical
+     before/after) and 0 px A/B, see TECHNICAL_NOTES §51.
    - [ ] (3) resource sub-objects (IBL, culling, shadow map)
    - [ ] (4) ray tracing
    - [ ] ImGui panel out of `FrameRenderer::init()`

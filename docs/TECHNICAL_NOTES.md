@@ -3956,6 +3956,43 @@ closes the invariant bypass above. Verification: 5 scripted
 against the pre-split baseline for every pixel-stable shot after each of
 the two commits, and identical GPU Culling Stats panel numbers.
 
+**Step 2 done (2026-12-06): scene simulation.** The grid's rest
+formation, live positions and blast velocities, the shared spin, the
+collision radius, restitution, the deltaTime clamp and the `Projectile`
+moved into `SceneSimulation` (`core/SceneSimulation.h/.cpp`, no Vulkan
+includes), owned by `VulkanContext` as `scene()`. Choices:
+- **Thin wrapper for the GPU side.** `SceneSimulation::update()` is pure
+  CPU. `VulkanContext::updateInstanceSimulation(dt)` keeps its name and
+  its single call site in `Application::mainLoop()`; it now runs
+  `scene_.update(dt)` and then the unchanged `objectBuffer_`/
+  `clusterBuffer_` uploads, so the upload can't be forgotten and its
+  timing didn't move.
+- **Projectile included.** The collision sweep reads the projectile's
+  segment and calls `stop()` on a hit, so it moves with the simulation
+  instead of the sweep reaching across classes. `Camera` stays in
+  `VulkanContext` (it is the viewer, not simulated).
+- **deltaTime clamp included.** Its ImGui section is "Simulation Timing";
+  `Application` reads it through `scene()`.
+- **`boundingSphereRadius_` copied, not moved.** It is mesh-derived and
+  also feeds the GPU object buffer and the culling screen-size test, so
+  `VulkanContext` keeps it; `SceneSimulation::init()` receives a copy for
+  the mutual-collision separation distance and to seed the collision
+  radius, as `initSceneData()` did before.
+
+The update body moved verbatim (only `OBJECT_COUNT` became a local
+`objectCount` equal to the position count), so the floating-point results
+cannot change. To prove that rather than assume it, a self-test was added
+first, in its own commit: `RENDERER_SIM_SELFTEST=1` runs 240 fixed 1/60 s
+steps with one scripted projectile (fired down -Z from the default camera
+position into the grid) in the main loop's exact order, then prints an
+FNV-1a checksum of all positions, velocities, the spin angle and the
+projectile state, and exits. Before the move: `hit=1
+checksum=0x8965ce179624ce49`, identical on two runs. After the move: the
+same value. The 4 pixel-stable screenshot shots stay at 0 differing
+pixels (one `ground` run differed only in the grid's spin angle and
+re-ran at 0 px twice, so it was treated as a stray key press during the
+run); 0 validation lines throughout.
+
 **Caveat about the tool.** The AST graph resolves only the first link of
 a chained call: `context->camera().getViewMatrix()` produces an edge to
 `camera()` but none to `Camera::getViewMatrix()`. "Who calls X" questions
@@ -4129,9 +4166,10 @@ search.
   (§51). Step 1 done (2026-12-06): frame stats moved to `FrameRenderer`,
   render settings to `RenderSettings`. That also fixed the latent LOD2
   issue the analysis found (`initSceneData()` set the threshold by direct
-  assignment, bypassing the `lod1 >= lod2` invariant). Still open: scene
-  simulation (step 2), resource sub-objects (step 3), ray tracing
-  (step 4), and moving the ImGui panel out of `FrameRenderer::init()`.
+  assignment, bypassing the `lod1 >= lod2` invariant). Step 2 done
+  (2026-12-06): scene simulation moved to `SceneSimulation`. Still open:
+  resource sub-objects (step 3), ray tracing (step 4), and moving the
+  ImGui panel out of `FrameRenderer::init()`.
 
 ---
 

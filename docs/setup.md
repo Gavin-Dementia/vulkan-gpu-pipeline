@@ -86,7 +86,7 @@ deterministic before/after frames. See `tools/verify/README.md`.
 vulkan-gpu-pipeline/
 ├── assets/                    OBJ meshes, textures
 ├── include/
-│   ├── core/                  Application, Camera, Projectile
+│   ├── core/                  Application, Camera, Projectile, SceneSimulation
 │   ├── ui/                    ImGuiLayer
 │   └── vulkan/
 │       ├── buffer/            VulkanBuffer, VertexBuffer, IndexBuffer,

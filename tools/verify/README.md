@@ -32,6 +32,23 @@ spin from the first frame. Without it, two runs never match, because the
 spin angle depends on wall-clock time. Don't move the camera or fire
 before the shot.
 
+**Simulation A/B (`RENDERER_SIM_SELFTEST=1`):** screenshots can't
+cover the projectile/blast/collision path, because it runs on wall-clock
+deltaTime. For a change to the CPU simulation (`SceneSimulation`), run
+the app with this variable instead: it skips the main loop, runs 240
+fixed 1/60 s steps with one scripted projectile, prints one line and
+exits. No window interaction is needed, so it also works while the
+machine is in use.
+```powershell
+$env:RENDERER_SIM_SELFTEST = '1'; Push-Location build\bin
+.\Debug\app.exe *> $env:TEMP\v\selftest.log; Pop-Location; Remove-Item Env:RENDERER_SIM_SELFTEST
+Select-String -Path $env:TEMP\v\selftest.log -Pattern '\[SimSelfTest\]'
+# [SimSelfTest] steps=240 hit=1 checksum=0x...
+```
+The checksum must be identical before and after a refactor
+(`hit=1` confirms the projectile actually reached the grid). A change
+that is meant to alter the simulation will change it.
+
 **Driving ImGui:** use `uiclick:X,Y` with coordinates measured on a
 screenshot of the same window size. It holds Shift, which switches to
 cursor mode so ImGui receives the mouse. Coordinates for the default
