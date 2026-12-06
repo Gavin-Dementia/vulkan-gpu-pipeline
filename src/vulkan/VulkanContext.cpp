@@ -438,7 +438,7 @@ void VulkanContext::resizeSwapchain()
 // diffuse irradiance cubemap convolved from the environment (M2), and a
 // GGX-importance-sampled specular prefilter + BRDF integration LUT (M3,
 // Karis's split-sum specular IBL approximation). All four bakes run once
-// at startup, not per-frame - they're pure functions of lightDirection_
+// at startup, not per-frame - they're pure functions of settings_.lightDirection()
 // at this point in time, so a later live change to the light direction
 // (the "Lighting" ImGui window) will not move the sun in the skybox or
 // update the ambient term, an accepted limitation carried over from M1.
@@ -1016,12 +1016,13 @@ void VulkanContext::initSceneData()
                   << " triangles\n";
     }
 
-    // Mesh-detail-derived LOD2 threshold default (§40): lod1ScreenSize_
+    // Mesh-detail-derived LOD2 threshold default (§40): lod1ScreenSize
     // stays the one manually-anchored top-level threshold (no "LOD -1"
-    // mesh exists to derive it from), but lod2ScreenSize_'s startup value
+    // mesh exists to derive it from), but lod2ScreenSize's startup value
     // is now grounded in how much simpler LOD2 actually is than LOD1,
     // instead of an independent hand-picked constant. Overwrites the
-    // placeholder literal from the member declaration.
+    // placeholder literal from RenderSettings' member declaration, through
+    // the setter so the lod1 >= lod2 invariant holds (TECHNICAL_NOTES §51).
     settings_.setLod2ScreenSize(settings_.lod1ScreenSize() * lod2DetailRatio());
 
     // 7x7x7 grid, spacing 3.0, centered on origin

@@ -355,7 +355,7 @@ public:
     // response - 0 = fully inelastic (no bounce), 1 = fully elastic.
     // Runtime-tunable via the "GPU Culling Stats" ImGui window, same
     // "easier to find the right feel by eye than to compute" reasoning as
-    // shadowBias_/lod1ScreenSize_/lod2ScreenSize_. Only used by
+    // settings().shadowBias()/lod1ScreenSize()/lod2ScreenSize(). Only used by
     // updateInstanceSimulation()'s mutual-collision impulse (see
     // TECHNICAL_NOTES.md §30); clamped since values outside [0,1] are
     // physically meaningless.

@@ -3922,7 +3922,7 @@ closes it.
 
 **Step 1 done (2026-12-06).** Two moves, no behavior change:
 - Frame stats: the LOD visible counts, the coarse-pass cluster counts and
-  `GpuTiming` became a `FrameStats` struct (`frame/FrameStats.h`), held
+  `GpuTiming` (now `FrameStats::GpuTiming`) became a `FrameStats` struct (`frame/FrameStats.h`), held
   as `FrameRenderer::stats_`. `readbackFrameStats()` still writes it
   after the fence wait, and the ImGui panel still reads it in the same
   frame; only the storage moved.
@@ -3932,7 +3932,7 @@ closes it.
   debug/shadow/GI toggles (+ rays per pixel, fallback-debug tints) moved
   into a header-only `RenderSettings` class, owned by `VulkanContext` and
   reached through `settings()`. Names, defaults and clamps are
-  unchanged; about 80 `FrameRenderer` call sites became
+  unchanged; about 70 `FrameRenderer` call sites became
   `context->settings().X()`. Default member initializers only, so
   `initEnvironment()`'s sun-disk bake still sees the default light
   direction.

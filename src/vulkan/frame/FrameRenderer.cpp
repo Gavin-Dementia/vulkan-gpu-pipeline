@@ -1216,7 +1216,7 @@ void FrameRenderer::readbackFrameStats(const FrameContext& frame)
         if (qr == VK_SUCCESS)
         {
             float toMs = context->device().timestampPeriodNs() / 1e6f;
-            GpuTiming timing{};
+            FrameStats::GpuTiming timing{};
             timing.cullingMs    = (timestamps[1] - timestamps[0]) * toMs;
             timing.rayTracingMs = (timestamps[2] - timestamps[1]) * toMs;
             timing.shadowMs     = (timestamps[3] - timestamps[2]) * toMs;
