@@ -695,21 +695,18 @@ void VulkanContext::initCullingResources()
 
     VkDeviceSize objSize = sizeof(ComputeObjectData) * OBJECT_COUNT;
 
-    // VERTEX_BUFFER_BIT alongside STORAGE_BUFFER_BIT: the shadow pass
-    // (FrameRenderer.cpp) binds this same buffer directly as its
-    // per-instance vertex input, reusing culling.comp's per-frame
-    // bounding-sphere data instead of a separate buffer - see
-    // architecture.md's shadow mapping notes.
-    objectBuffer_.create(
-        device_.getPhysical(), device_.get(), objSize,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-    objectBuffer_.upload(device_.get(), objects.data(), objSize);
+    // Object buffer, frustum UBOs, shadow-pass instance set, cluster
+    // buffers - see CullingResources (split step 3,
+    // docs/TECHNICAL_NOTES.md §51).
+    culling_.createBuffers(device_.getPhysical(), device_.get(),
+                           objects.data(), objSize,
+                           OBJECT_COUNT, CLUSTER_COUNT,
+                           lods_[0].indexBuffer.indexCount());
 
-    // Output buffer sized for worst case: all instances visible
+    // Per-LOD culling outputs - stay in LODMesh (the geometry pass's
+    // per-instance vertex input). Output buffer sized for worst case:
+    // all instances visible.
     VkDeviceSize visibleInstanceSize = sizeof(InstanceData) * OBJECT_COUNT;
-    VkDeviceSize indirectDrawSize    = sizeof(DrawIndirectCommand);
 
     for (int i = 0; i < 3; i++)
     {
@@ -737,116 +734,17 @@ void VulkanContext::initCullingResources()
         );
     }
 
-    // Frustum buffer: 6 planes + cameraPos + lodParams = 8 vec4 = 128 bytes
-    VkDeviceSize frustumSize = sizeof(FrustumPlanes);
+    CullingLodBuffers lodBufs;
+    for (int i = 0; i < 3; i++)
+    {
+        lodBufs.visible[i]         = lods_[i].visibleInstanceBuffer.get();
+        lodBufs.indirect[i]        = lods_[i].indirectDrawBuffer.get();
+        lodBufs.visibleSpecial[i]  = lods_[i].visibleInstanceBufferSpecial.get();
+        lodBufs.indirectSpecial[i] = lods_[i].indirectDrawBufferSpecial.get();
+    }
 
-    frustumBuffer_.create(
-        device_.getPhysical(), device_.get(), frustumSize,
-        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-
-    // Shadow pass's light-frustum-culled instance set - same shapes as a
-    // single LOD's {visibleInstanceBuffer, indirectDrawBuffer} above, plus
-    // its own frustum UBO (only planes[6] is used - camera pos/lodParams
-    // are meaningless for the light, but reusing FrustumPlanes keeps the
-    // std140 layout identical to the camera frustum's, no separate GLSL
-    // struct needed). Sized for worst case (all OBJECT_COUNT visible),
-    // indexed by LOD0's mesh - the shadow pass always draws LOD0 geometry
-    // regardless of camera distance.
-    shadowVisibleInstanceBuffer_.create(
-        device_.getPhysical(), device_.get(), visibleInstanceSize,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-    shadowIndirectDrawBuffer_.create(
-        device_.getPhysical(), device_.get(), lods_[0].indexBuffer.indexCount()
-    );
-    lightFrustumBuffer_.create(
-        device_.getPhysical(), device_.get(), frustumSize,
-        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-
-    // Hierarchical culling (coarse pass) - 64 cluster bounding spheres,
-    // re-uploaded every frame from the CPU (see updateInstanceSimulation()),
-    // plus the coarse shader's two output flag buffers. HOST_VISIBLE like
-    // every other compute SSBO in this codebase, not DEVICE_LOCAL - the
-    // two flag buffers are also read back on the CPU every frame for the
-    // "GPU Culling Stats" ImGui counts, same safe post-fence-wait readback
-    // FrameRenderer.cpp already uses for the LOD visible counts.
-    VkDeviceSize clusterBufferSize  = sizeof(glm::vec4) * CLUSTER_COUNT;
-    VkDeviceSize clusterVisibleSize = sizeof(uint32_t) * CLUSTER_COUNT;
-
-    clusterBuffer_.create(
-        device_.getPhysical(), device_.get(), clusterBufferSize,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-    clusterVisibleCameraBuffer_.create(
-        device_.getPhysical(), device_.get(), clusterVisibleSize,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-    clusterVisibleLightBuffer_.create(
-        device_.getPhysical(), device_.get(), clusterVisibleSize,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-
-    std::array<VkBuffer, 3> visibleBufs = {
-        lods_[0].visibleInstanceBuffer.get(),
-        lods_[1].visibleInstanceBuffer.get(),
-        lods_[2].visibleInstanceBuffer.get()
-    };
-
-    std::array<VkBuffer, 3> indirectBufs = {
-        lods_[0].indirectDrawBuffer.get(),
-        lods_[1].indirectDrawBuffer.get(),
-        lods_[2].indirectDrawBuffer.get()
-    };
-
-    // Phase 23 M2 - "special"-material sibling buffer handles.
-    std::array<VkBuffer, 3> visibleBufsSpecial = {
-        lods_[0].visibleInstanceBufferSpecial.get(),
-        lods_[1].visibleInstanceBufferSpecial.get(),
-        lods_[2].visibleInstanceBufferSpecial.get()
-    };
-    std::array<VkBuffer, 3> indirectBufsSpecial = {
-        lods_[0].indirectDrawBufferSpecial.get(),
-        lods_[1].indirectDrawBufferSpecial.get(),
-        lods_[2].indirectDrawBufferSpecial.get()
-    };
-
-    computeDescriptor_.create(
-        device_.get(),
-        objectBuffer_.get(),
-        visibleBufs, indirectBufs,
-        visibleBufsSpecial, indirectBufsSpecial,
-        frustumBuffer_.get(),
-        shadowVisibleInstanceBuffer_.get(),
-        shadowIndirectDrawBuffer_.get(),
-        lightFrustumBuffer_.get(),
-        clusterBuffer_.get(),
-        clusterVisibleCameraBuffer_.get(),
-        clusterVisibleLightBuffer_.get(),
-        objSize, visibleInstanceSize,
-        indirectDrawSize, frustumSize,
-        clusterBufferSize, clusterVisibleSize
-    );
-
-    computePipeline_.create(
-        device_.get(), computeDescriptor_.layout(),
-        "shaders/compiled/culling.comp.spv");
-    computePipelineCoarse_.create(
-        device_.get(), computeDescriptor_.layout(),
-        "shaders/compiled/cullingCoarse.comp.spv");
-    // Transparency back-to-front sort (§43) - shares computeDescriptor_'s
-    // set/layout like computePipelineCoarse_ does; dispatched by
-    // GPUCullingPass right after the fine culling pass.
-    sortPipeline_.create(
-        device_.get(), computeDescriptor_.layout(),
-        "shaders/compiled/sortInstances.comp.spv");
+    // Compute descriptor set + the fine/coarse/sort pipelines sharing it.
+    culling_.createPipelines(device_.get(), lodBufs);
 }
 
 // =========================================================
@@ -933,12 +831,12 @@ void VulkanContext::updateInstanceSimulation(float deltaTime)
         );
     }
 
-    objectBuffer_.upload(device_.get(), objects.data(), sizeof(ComputeObjectData) * OBJECT_COUNT);
+    culling_.objectBuffer().upload(device_.get(), objects.data(), sizeof(ComputeObjectData) * OBJECT_COUNT);
 
     // Hierarchical culling (coarse pass): recompute each cluster's
     // enclosing bounding sphere from the live positions above, same
     // "recompute CPU-side, reupload the SSBO every frame" discipline as
-    // objectBuffer_ just above - O(2*OBJECT_COUNT), negligible next to the
+    // culling_.objectBuffer() just above - O(2*OBJECT_COUNT), negligible next to the
     // O(n^2) mutual-collision pass this function already runs. Center is
     // the member mean; radius is the max member distance-from-center plus
     // that member's own bounding radius, so the cluster sphere strictly
@@ -970,7 +868,7 @@ void VulkanContext::updateInstanceSimulation(float deltaTime)
             clusters[c].w = std::max(clusters[c].w, reach);
         }
 
-        clusterBuffer_.upload(device_.get(), clusters.data(), sizeof(glm::vec4) * CLUSTER_COUNT);
+        culling_.clusterBuffer().upload(device_.get(), clusters.data(), sizeof(glm::vec4) * CLUSTER_COUNT);
     }
 }
 
@@ -1052,18 +950,7 @@ glm::mat4 VulkanContext::lightViewProj() const
 void VulkanContext::cleanup()
 {
     imguiLayer_.destroy(device_.get());
-    computePipeline_.destroy(device_.get());
-    computePipelineCoarse_.destroy(device_.get());
-    sortPipeline_.destroy(device_.get());
-    computeDescriptor_.destroy(device_.get());
-    frustumBuffer_.destroy(device_.get());
-    objectBuffer_.destroy(device_.get());
-    lightFrustumBuffer_.destroy(device_.get());
-    shadowIndirectDrawBuffer_.destroy(device_.get());
-    shadowVisibleInstanceBuffer_.destroy(device_.get());
-    clusterBuffer_.destroy(device_.get());
-    clusterVisibleCameraBuffer_.destroy(device_.get());
-    clusterVisibleLightBuffer_.destroy(device_.get());
+    culling_.destroy(device_.get());
 
     skyboxPipeline_.destroy(device_.get());
     ibl_.destroy(device_.get());

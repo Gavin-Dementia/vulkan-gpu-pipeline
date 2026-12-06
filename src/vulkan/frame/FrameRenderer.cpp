@@ -71,7 +71,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // Shadow pass's light-frustum-culled instance set - always
             // LOD0's index count, since the shadow pass only ever draws
             // LOD0 geometry (see ShadowPass below).
-            context->shadowIndirectDrawBuffer().resetInstanceCount(
+            context->culling().shadowIndirectDrawBuffer().resetInstanceCount(
                 context->device().get(),
                 context->lod(0).indexBuffer.indexCount()
             );
@@ -103,7 +103,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 static_cast<float>(sceneExtent.height), Camera::FOV_DEGREES);
             frustum.lodParams = glm::vec4(
                 context->settings().lod1ScreenSize(), context->settings().lod2ScreenSize(), screenScale, 0.0f);
-            context->frustumBuffer().upload(
+            context->culling().frustumBuffer().upload(
                 context->device().get(),
                 &frustum,
                 sizeof(FrustumPlanes)
@@ -118,7 +118,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // light-frustum test in culling.comp, left default.
             FrustumPlanes lightFrustum = FrustumPlanes::extractFromMatrix(
                 context->lightViewProj(), glm::vec3(0.0f), /*zeroToOne=*/true);
-            context->lightFrustumBuffer().upload(
+            context->culling().lightFrustumBuffer().upload(
                 context->device().get(),
                 &lightFrustum,
                 sizeof(FrustumPlanes)
@@ -128,16 +128,16 @@ void FrameRenderer::init(VulkanContext& ctx)
             // clusters, then the existing fine per-object pass, which
             // reads the coarse pass's per-cluster visibility flags to
             // skip the per-object plane test for clusters already known
-            // to be fully outside a frustum. Both share computeDescriptor_'s
+            // to be fully outside a frustum. Both share computeDescriptor()'s
             // single descriptor set (see ComputeDescriptor.cpp) - only the
             // bound pipeline changes between the two dispatches.
-            VkDescriptorSet ds = context->computeDescriptor().set();
+            VkDescriptorSet ds = context->culling().computeDescriptor().set();
 
             // 3a. Coarse: one workgroup, one thread per cluster
             // (CLUSTER_COUNT == 64 == local_size_x, so a single (1,1,1)
             // dispatch covers every cluster exactly).
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->computePipelineCoarse().get());
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->computePipelineCoarse().layout(), 0, 1, &ds, 0, nullptr);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->culling().computePipelineCoarse().get());
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->culling().computePipelineCoarse().layout(), 0, 1, &ds, 0, nullptr);
             vkCmdDispatch(cmd, 1, 1, 1);
 
             // Compute->compute barrier: the fine pass below reads the
@@ -160,8 +160,8 @@ void FrameRenderer::init(VulkanContext& ctx)
             );
 
             // 3b. Fine: unchanged per-object pass, now cluster-gated.
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->computePipeline().get());
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->computePipeline().layout(), 0, 1, &ds, 0, nullptr);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->culling().computePipeline().get());
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->culling().computePipeline().layout(), 0, 1, &ds, 0, nullptr);
             vkCmdDispatch(cmd, (VulkanContext::OBJECT_COUNT + 63) / 64, 1, 1);
 
             // 3c. Transparency sort (see docs/TECHNICAL_NOTES.md §43) -
@@ -193,8 +193,8 @@ void FrameRenderer::init(VulkanContext& ctx)
                 // just empty then, a fast near-no-op) - simpler than a
                 // second conditional dispatch for a case that costs
                 // microseconds either way.
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->sortPipeline().get());
-                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->sortPipeline().layout(), 0, 1, &ds, 0, nullptr);
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->culling().sortPipeline().get());
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, context->culling().sortPipeline().layout(), 0, 1, &ds, 0, nullptr);
                 vkCmdDispatch(cmd, 6, 1, 1);
             }
         },
@@ -322,13 +322,13 @@ void FrameRenderer::init(VulkanContext& ctx)
             context->lod(0).vertexBuffer.bind(cmd);
             context->lod(0).indexBuffer.bind(cmd);
 
-            VkBuffer instanceBuf = context->shadowVisibleInstanceBuffer().get();
+            VkBuffer instanceBuf = context->culling().shadowVisibleInstanceBuffer().get();
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 1, 1, &instanceBuf, &offset);
 
             vkCmdDrawIndexedIndirect(
                 cmd,
-                context->shadowIndirectDrawBuffer().get(),
+                context->culling().shadowIndirectDrawBuffer().get(),
                 0,    // offset
                 1,    // drawCount (only one draw command)
                 sizeof(DrawIndirectCommand)
@@ -1187,9 +1187,9 @@ void FrameRenderer::readbackFrameStats(const FrameContext& frame)
     {
         std::array<uint32_t, VulkanContext::CLUSTER_COUNT> camFlags{};
         std::array<uint32_t, VulkanContext::CLUSTER_COUNT> lightFlags{};
-        context->clusterVisibleCameraBuffer().download(
+        context->culling().clusterVisibleCameraBuffer().download(
             context->device().get(), camFlags.data(), sizeof(camFlags));
-        context->clusterVisibleLightBuffer().download(
+        context->culling().clusterVisibleLightBuffer().download(
             context->device().get(), lightFlags.data(), sizeof(lightFlags));
 
         uint32_t camCount = 0, lightCount = 0;

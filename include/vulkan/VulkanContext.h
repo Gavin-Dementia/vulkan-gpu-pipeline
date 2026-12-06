@@ -43,6 +43,7 @@
 #include "vulkan/RenderSettings.h"
 #include "vulkan/context/ShadowResources.h"
 #include "vulkan/context/IblResources.h"
+#include "vulkan/context/CullingResources.h"
 
 
 class VulkanContext
@@ -103,23 +104,11 @@ public:
     UniformBuffer&         uniformBuffer()     { return uniformBuffer_; }
     VulkanDescriptor&      descriptor()        { return descriptor_; }
     VulkanDepthBuffer&     depthBuffer()       { return depthBuffer_; }
-    VulkanComputePipeline& computePipeline()   { return computePipeline_; }
-    // Coarse cluster-culling pass - see "Hierarchical / multi-pass GPU
-    // culling" in architecture.md. Shares computeDescriptor_'s set/layout
-    // with computePipeline_ (the fine pass) - both dispatches happen back
-    // to back inside GPUCullingPass in FrameRenderer.cpp.
-    VulkanComputePipeline& computePipelineCoarse() { return computePipelineCoarse_; }
-    // Back-to-front sort of each LOD bucket's compacted visible-instance
-    // list, keyed on the camera distance culling.comp writes into
-    // InstanceData.position.w - see sortInstances.comp and
-    // docs/TECHNICAL_NOTES.md §43. Shares computeDescriptor_'s set/layout
-    // like computePipelineCoarse_ does; dispatched by GPUCullingPass
-    // right after the fine pass, only when transparencySortEnabled() and
-    // gridAlpha() < 1.0 (a no-op, unreached dispatch otherwise).
-    VulkanComputePipeline& sortPipeline()       { return sortPipeline_; }
-    ComputeDescriptor&     computeDescriptor() { return computeDescriptor_; }
-    VulkanBuffer&          frustumBuffer()     { return frustumBuffer_; }
-    VulkanBuffer&          objectBuffer()      { return objectBuffer_; }
+    // GPU culling: object buffer, frustum UBOs, cluster + shadow-pass
+    // buffers, compute descriptor set and the fine/coarse/sort compute
+    // pipelines - see CullingResources.h (split step 3,
+    // docs/TECHNICAL_NOTES.md §51).
+    CullingResources&      culling()           { return culling_; }
     Material&              material()          { return material_; }
 
     // IBL Milestones 1-3 (cubemaps, BRDF LUT, skybox + IBL descriptor
@@ -129,24 +118,6 @@ public:
     IblResources&            ibl()                { return ibl_; }
     VulkanSkyboxPipeline&    skyboxPipeline()     { return skyboxPipeline_; }
 
-    // Hierarchical culling's per-frame cluster bounding spheres (CPU-
-    // aggregated from scene().positions() in updateInstanceSimulation(),
-    // same "recompute + reupload every frame" discipline objectBuffer_
-    // already uses) and the coarse pass's two output flag buffers.
-    VulkanBuffer&          clusterBuffer()             { return clusterBuffer_; }
-    VulkanBuffer&          clusterVisibleCameraBuffer() { return clusterVisibleCameraBuffer_; }
-    VulkanBuffer&          clusterVisibleLightBuffer()  { return clusterVisibleLightBuffer_; }
-
-    // Light-frustum culling for the shadow pass - same shared
-    // objectBuffer_/culling.comp dispatch as the camera path, just a
-    // second independent 6-plane test (light frustum, not camera frustum)
-    // whose survivors get compacted into their own buffer/indirect-draw
-    // pair, mirroring the {visibleInstanceBuffer, indirectDrawBuffer}
-    // shape lods_[] already uses. See "Shadow mapping" in
-    // architecture.md.
-    VulkanBuffer&          shadowVisibleInstanceBuffer() { return shadowVisibleInstanceBuffer_; }
-    IndirectDrawBuffer&    shadowIndirectDrawBuffer()    { return shadowIndirectDrawBuffer_; }
-    VulkanBuffer&          lightFrustumBuffer()          { return lightFrustumBuffer_; }
 
     VulkanBuffer&          projectileInstanceBuffer() { return projectileInstanceBuffer_; }
     UniformBuffer&         projectileUniformBuffer()  { return projectileUniformBuffer_; }
@@ -268,10 +239,10 @@ public:
     GroundPlane& groundPlane() { return groundPlane_; }
 
     // Grid collision + scatter (Phase 7 milestone 2). Runs the CPU
-    // simulation (scene_.update()), then re-uploads objectBuffer_ and
-    // clusterBuffer_ every frame from the simulated positions - no compute
+    // simulation (scene_.update()), then re-uploads culling_.objectBuffer() and
+    // clusterBuffer() every frame from the simulated positions - no compute
     // shader or descriptor changes needed, since culling.comp already
-    // treats whatever is in objectBuffer_ at dispatch time as ground
+    // treats whatever is in the object buffer at dispatch time as ground
     // truth for both visibility and render position.
     void updateInstanceSimulation(float deltaTime);
 
@@ -311,7 +282,7 @@ public:
     bool rtGiAvailable() const     { return rtReady_ && rtGiPipelineReady_; }
 
     // TLAS instances for this frame, built from the same CPU state
-    // updateInstanceSimulation() uploads to objectBuffer_ (so RT matches
+    // updateInstanceSimulation() uploads to culling_.objectBuffer() (so RT matches
     // raster): every grid instance uses LOD0's BLAS with transform
     // translate(scene_.positions()[i]) * rotateY(scene_.spinAngle()) - the
     // same thing triangle.vert computes as ubo.model * pos + instancePos.
@@ -398,28 +369,12 @@ private:
     UniformBuffer         uniformBuffer_;
     VulkanDescriptor      descriptor_;
     VulkanDepthBuffer     depthBuffer_;
-    VulkanBuffer          objectBuffer_;
-    ComputeDescriptor     computeDescriptor_;
-    VulkanComputePipeline computePipeline_;
-    VulkanComputePipeline computePipelineCoarse_;
-    VulkanComputePipeline sortPipeline_;          // see accessor comment above (§43)
-    VulkanBuffer          frustumBuffer_;
+    CullingResources      culling_;
     Material              material_;
 
     // IBL Milestones 1-3 - see accessor comments above.
     IblResources           ibl_;
     VulkanSkyboxPipeline   skyboxPipeline_;
-
-    // Hierarchical culling (coarse pass) - see accessor comments above.
-    VulkanBuffer          clusterBuffer_;
-    VulkanBuffer          clusterVisibleCameraBuffer_;
-    VulkanBuffer          clusterVisibleLightBuffer_;
-
-    // Shadow pass's light-frustum-culled instance set - see accessor
-    // comments above.
-    VulkanBuffer          shadowVisibleInstanceBuffer_;
-    IndirectDrawBuffer    shadowIndirectDrawBuffer_;
-    VulkanBuffer          lightFrustumBuffer_;
 
     VulkanBuffer          projectileInstanceBuffer_;
     UniformBuffer         projectileUniformBuffer_;
