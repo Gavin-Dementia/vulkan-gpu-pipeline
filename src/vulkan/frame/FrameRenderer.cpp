@@ -826,13 +826,13 @@ void FrameRenderer::init(VulkanContext& ctx)
 
             ImGui::Begin("GPU Culling Stats");
             // ImGui::Text("Visible: %u / %u", context->getLastVisibleCount(), VulkanContext::OBJECT_COUNT);
-            ImGui::Text("LOD0 (near):   %u", context->getLastVisibleCount(0));
-            ImGui::Text("LOD1 (mid):    %u", context->getLastVisibleCount(1));
-            ImGui::Text("LOD2 (far):    %u", context->getLastVisibleCount(2));
+            ImGui::Text("LOD0 (near):   %u", stats_.visibleCount[0]);
+            ImGui::Text("LOD1 (mid):    %u", stats_.visibleCount[1]);
+            ImGui::Text("LOD2 (far):    %u", stats_.visibleCount[2]);
             ImGui::Text("Total visible: %u / %u",
-                context->getLastVisibleCount(0) +
-                context->getLastVisibleCount(1) +
-                context->getLastVisibleCount(2),
+                stats_.visibleCount[0] +
+                stats_.visibleCount[1] +
+                stats_.visibleCount[2],
                 VulkanContext::OBJECT_COUNT);
             ImGui::Text("Camera: (%.1f, %.1f, %.1f)",
                 context->camera().position().x,
@@ -846,9 +846,9 @@ void FrameRenderer::init(VulkanContext& ctx)
             // the frustum and this count should drop by 1.
             ImGui::Separator();
             ImGui::Text("Clusters visible (camera): %u / %u",
-                context->getLastClusterVisibleCamera(), VulkanContext::CLUSTER_COUNT);
+                stats_.clusterVisibleCamera, VulkanContext::CLUSTER_COUNT);
             ImGui::Text("Clusters visible (light):   %u / %u",
-                context->getLastClusterVisibleLight(), VulkanContext::CLUSTER_COUNT);
+                stats_.clusterVisibleLight, VulkanContext::CLUSTER_COUNT);
 
             // LOD thresholds - screen-space projected size (px), not a
             // flat world-space distance (see docs/TECHNICAL_NOTES.md for
@@ -965,7 +965,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             ImGui::Text("GPU Timing (ms)");
             if (context->device().supportsTimestampQueries())
             {
-                const auto& timing = context->gpuTiming();
+                const auto& timing = stats_.gpu;
                 ImGui::Text("Culling (Compute): %.3f", timing.cullingMs);
                 if (context->rtReady())
                     ImGui::Text("Ray Tracing:       %.3f", timing.rayTracingMs);
@@ -1178,9 +1178,8 @@ void FrameRenderer::readbackFrameStats(const FrameContext& frame)
 {
     for (int i = 0; i < 3; i++)
     {
-        context->setLastVisibleCount(i,
-            context->lod(i).indirectDrawBuffer.getVisibleCount(context->device().get())
-        );
+        stats_.visibleCount[i] =
+            context->lod(i).indirectDrawBuffer.getVisibleCount(context->device().get());
     }
 
     // Hierarchical culling stats: same safe post-fence-wait readback as
@@ -1197,7 +1196,8 @@ void FrameRenderer::readbackFrameStats(const FrameContext& frame)
         for (uint32_t f : camFlags)   camCount   += f;
         for (uint32_t f : lightFlags) lightCount += f;
 
-        context->setLastClusterVisibleCounts(camCount, lightCount);
+        stats_.clusterVisibleCamera = camCount;
+        stats_.clusterVisibleLight  = lightCount;
     }
 
     // GPU timing: same safe-readback reasoning as the LOD counts just
@@ -1216,13 +1216,13 @@ void FrameRenderer::readbackFrameStats(const FrameContext& frame)
         if (qr == VK_SUCCESS)
         {
             float toMs = context->device().timestampPeriodNs() / 1e6f;
-            VulkanContext::GpuTiming timing{};
+            GpuTiming timing{};
             timing.cullingMs    = (timestamps[1] - timestamps[0]) * toMs;
             timing.rayTracingMs = (timestamps[2] - timestamps[1]) * toMs;
             timing.shadowMs     = (timestamps[3] - timestamps[2]) * toMs;
             timing.graphicsMs   = (timestamps[4] - timestamps[3]) * toMs;
             timing.totalMs      = (timestamps[4] - timestamps[0]) * toMs;
-            context->setGpuTiming(timing);
+            stats_.gpu = timing;
         }
     }
 }

@@ -4,6 +4,7 @@
 #include <vulkan/vulkan.h>
 
 #include "vulkan/frame/FrameContext.h"
+#include "vulkan/frame/FrameStats.h"
 #include "vulkan/VulkanContext.h"
 #include "vulkan/frame/FrameGraph.h"
 
@@ -64,6 +65,10 @@ private:
     // swapchain is suboptimal/out of date, checked (alongside a direct
     // framebuffer-size comparison) at the top of the next drawFrame().
     bool swapchainNeedsRecreate_ = false;
+
+    // Per-frame readback stats (LOD/cluster counts, GPU timing) -
+    // written by readbackFrameStats(), read by the ImGui panel.
+    FrameStats stats_;
 
 private:
     void createSyncObjects();

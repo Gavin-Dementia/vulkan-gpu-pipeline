@@ -74,36 +74,6 @@ public:
         IndirectDrawBuffer indirectDrawBufferSpecial;
     };
 
-    std::array<uint32_t, 3> lastVisibleCount_ = {0, 0, 0};
-    void setLastVisibleCount(int lod, uint32_t c)   { lastVisibleCount_[lod] = c; }
-    uint32_t getLastVisibleCount(int lod) const     { return lastVisibleCount_[lod]; }
-
-    // Coarse-pass cluster counts (out of CLUSTER_COUNT) - read back the
-    // same safe post-fence-wait way as lastVisibleCount_ above, for the
-    // "GPU Culling Stats" ImGui window.
-    void setLastClusterVisibleCounts(uint32_t camera, uint32_t light)
-    {
-        lastClusterVisibleCamera_ = camera;
-        lastClusterVisibleLight_  = light;
-    }
-    uint32_t getLastClusterVisibleCamera() const { return lastClusterVisibleCamera_; }
-    uint32_t getLastClusterVisibleLight()  const { return lastClusterVisibleLight_; }
-
-    // GPU timing (ms), read back from the previous use of the current
-    // frame slot's timestamp query pool - see FrameRenderer::drawFrame().
-    // graphicsMs covers GeometryPass + ImGuiPass combined (not split
-    // further - ImGui's own cost isn't worth a 5th timestamp marker).
-    struct GpuTiming
-    {
-        float cullingMs    = 0.0f;
-        float rayTracingMs = 0.0f;   // Phase 24 - ~0 whenever the RT pass is skipped
-        float shadowMs   = 0.0f;
-        float graphicsMs = 0.0f;
-        float totalMs    = 0.0f;
-    };
-    void setGpuTiming(const GpuTiming& t) { gpuTiming_ = t; }
-    const GpuTiming& gpuTiming() const    { return gpuTiming_; }
-
     void init(GLFWwindow* window);
     void cleanup();
 
@@ -562,8 +532,6 @@ private:
     // Grid's rest formation (7x7x7 grid positions computed in
     // initSceneData()) - kept alive for the app's lifetime (not cleared
     // after init) as the reference resetInstanceFormation() restores.
-    GpuTiming gpuTiming_;
-
     std::vector<InstanceData> cachedInstances_;
     std::vector<glm::vec3>    instanceCurrentPositions_;  // live simulated position, size OBJECT_COUNT
     std::vector<glm::vec3>    instanceVelocities_;        // per-instance blast velocity, size OBJECT_COUNT
@@ -644,8 +612,6 @@ private:
     VulkanBuffer          clusterBuffer_;
     VulkanBuffer          clusterVisibleCameraBuffer_;
     VulkanBuffer          clusterVisibleLightBuffer_;
-    uint32_t              lastClusterVisibleCamera_ = 0;
-    uint32_t              lastClusterVisibleLight_  = 0;
 
     // Shadow pass's light-frustum-culled instance set - see accessor
     // comments above.
