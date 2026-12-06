@@ -1365,6 +1365,11 @@ been re-tested by chance.
      request; `rtShadowsActive()`/`rtGiActive()` moved to
      `VulkanContext`. 0 validation lines, 0 px A/B (viewport and panels),
      see TECHNICAL_NOTES §51.
+   - Not planned: (6) `SceneTargetResources` (scene render targets +
+     the 4 viewport-sized pipelines, the one cohesive group left in
+     `VulkanContext`). Tidying only; needs a refraction run in the
+     verification suite first. Analysis in TECHNICAL_NOTES §51
+     ("Post-split graph check").
 
 **Disputed item still pending:** `visibleInstanceBufferSpecial`/
 `indirectDrawBufferSpecial`'s always-on worst-case allocation - not yet

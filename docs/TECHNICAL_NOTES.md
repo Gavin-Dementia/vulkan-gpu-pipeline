@@ -4094,6 +4094,66 @@ the split: `VulkanContext` now owns the core Vulkan objects, the scene
 targets and their pipelines, plus the six sub-objects `settings()`,
 `scene()`, `shadow()`, `ibl()`, `culling()`, `rt()`.
 
+**Post-split graph check (2026-12-06).** graphify re-run on
+`include/`, `src/` and `shaders/` after step 5 (C++ by AST, the 22 GLSL
+files by LLM extraction since the AST pass has no GLSL support): 1,691
+nodes, 3,192 edges, 97 communities. `VulkanContext` dropped from 224 to
+115 edges and `FrameRenderer::init()` from 114 to 40 (the panel left
+it); betweenness only moved 0.338 -> 0.322, because `VulkanContext` is
+still the root of the ownership tree. Of the 34 communities it touches,
+24 are reached through 1-2 edges each: a member's type (and its getter),
+i.e. plain ownership; five of the six sub-objects are reached through
+their field edge alone (`ibl_` also through `ibl()` and
+`writeRtDescriptors()`). The other 10 carry its remaining logic: own fields and
+constants, the scene-target accessors and viewport pipelines, the
+cross-object checks (`rtShadowsActive()`, `lod2DetailRatio()` and
+friends), the simulation-to-GPU code (`updateInstanceSimulation()`,
+`lightViewProj()`, `buildRtInstances()`) and the init/resize
+orchestration. The same chained-call caveat as below applies: callers
+of `context->rt().X()` count against `rt()`, and each file that names
+the type gets its own `VulkanContext` stub node, so caller counts are
+low.
+
+**The one cohesive group left: scene targets + viewport pipelines.**
+Checked against the source, not the graph. Eleven members share one
+reason to change (the Viewport size):
+
+| Member | Created | Rebuilt by `resizeSceneTarget()` | Destroyed in `cleanup()` |
+|---|---|---|---|
+| `sceneRenderPass_` | `initCore()` | no (format only) | with the targets |
+| `sceneColorTarget_`, `sceneColorDepth_`, `sceneFramebuffer_` | `initCore()` | yes | late block |
+| `sceneColorCopy_`, `refractionDescriptor_` | `initCore()` | yes | late block |
+| `pipeline_`, `transparentPipeline_`, `refractivePipeline_` | `initCore()`, after `initEnvironment()` | yes | late block |
+| `skyboxPipeline_` | end of `initEnvironment()` | yes | early, before `ibl_` |
+| `sceneColorEverRendered_` | flag | reset to false | - |
+
+Only `FrameRenderer` and `DebugPanels` read them (about 20 sites,
+`sceneColorTarget()` most often). A `SceneTargetResources` sub-object
+would be about as clean as step 4, with the same kind of friction:
+- The pipelines take other groups' layouts: the grid descriptor's
+  (`descriptor_`, still in `VulkanContext`), `ibl_.descriptor()` and
+  `ibl_.skyboxDescriptor()`.
+- Creation is interleaved with IBL (targets, then `initEnvironment()`,
+  which also sizes the RT images from the target, then the pipelines),
+  so it needs two stages: `createTargets(w, h)` and
+  `createPipelines(layouts...)`. The skybox pipeline is the last object
+  `initEnvironment()` creates, right before `pipeline_`, so moving it
+  into stage 2 keeps the Vulkan create order.
+- `cleanup()` destroys `skyboxPipeline_` early and the rest in one later
+  block, and resize uses a third order; keeping both exactly needs a
+  separate skybox destroy, or a ruling that the order is irrelevant.
+- Resize stays orchestration in `VulkanContext`: after the targets come
+  `rt_.recreateImages()`, `ibl_.descriptor().updateRtImages()` and
+  `writeRtDescriptors()`.
+
+Gain: 11 members, about 12 getters and most of `resizeSceneTarget()`
+leave `VulkanContext`. Unlike steps 1-5 it would not separate mixed
+responsibilities, only tidy, so it is not planned (roadmap item 5).
+Prerequisite if it is ever done: the verification suite has no run that
+uses the transparent/refractive pipelines or `sceneColorCopy_`/
+`refractionDescriptor_`; add a refraction run, with and without a
+resize, before taking the baseline.
+
 **Caveat about the tool.** The AST graph resolves only the first link of
 a chained call: `context->camera().getViewMatrix()` produces an edge to
 `camera()` but none to `Camera::getViewMatrix()`. "Who calls X" questions
