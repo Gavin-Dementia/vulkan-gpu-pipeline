@@ -6,14 +6,52 @@
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include "imgui.h"
 
 void Application::run()
 {
     init();
-    mainLoop();
+    if (const char* v = std::getenv("RENDERER_SIM_SELFTEST"); v && std::strcmp(v, "1") == 0)
+        runSimSelfTest();
+    else
+        mainLoop();
     cleanup();
+}
+
+// Deterministic A/B check for refactors of the CPU scene simulation (see
+// docs/TECHNICAL_NOTES.md section 51): a fixed 1/60 s timestep, one
+// projectile fired straight down -Z from the default camera position into
+// the grid, and the main loop's exact per-frame sim order. No input, no
+// rendering (the frame renderer is initialised but never drawn). Prints one
+// checksum line; it must be identical before and after a refactor.
+void Application::runSimSelfTest()
+{
+    constexpr int   kSteps = 240;
+    constexpr float kDt    = 1.0f / 60.0f;
+
+    context->projectile().launch(glm::vec3(0.0f, 0.0f, 25.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+
+    // The projectile's lifetime (5 s) is longer than the run (4 s), so
+    // going inactive inside the run can only mean it hit the grid.
+    bool hit = false;
+    for (int i = 0; i < kSteps; i++)
+    {
+        context->projectile().update(kDt);
+        context->updateInstanceSimulation(kDt);
+        context->updateSpin(kDt);
+        if (!context->projectile().isActive())
+            hit = true;
+    }
+
+    char hex[17];
+    std::snprintf(hex, sizeof(hex), "%016llx",
+                  static_cast<unsigned long long>(context->simulationChecksum()));
+    std::cout << "[SimSelfTest] steps=" << kSteps << " hit=" << (hit ? 1 : 0)
+              << " checksum=0x" << hex << std::endl;
 }
 
 void Application::init()

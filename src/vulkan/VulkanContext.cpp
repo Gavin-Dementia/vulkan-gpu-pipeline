@@ -1517,6 +1517,28 @@ uint32_t VulkanContext::clusterIndexForInstance(uint32_t idx)
          + (z / CLUSTER_DIM);
 }
 
+uint64_t VulkanContext::simulationChecksum() const
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    auto mix = [&h](const void* data, size_t size)
+    {
+        const unsigned char* p = static_cast<const unsigned char*>(data);
+        for (size_t i = 0; i < size; i++)
+        {
+            h ^= p[i];
+            h *= 0x100000001b3ull;
+        }
+    };
+    mix(instanceCurrentPositions_.data(), instanceCurrentPositions_.size() * sizeof(glm::vec3));
+    mix(instanceVelocities_.data(), instanceVelocities_.size() * sizeof(glm::vec3));
+    mix(&spinAngle_, sizeof(spinAngle_));
+    unsigned char active = projectile_.isActive() ? 1 : 0;
+    mix(&active, 1);
+    glm::vec3 projPos = projectile_.position();
+    mix(&projPos, sizeof(projPos));
+    return h;
+}
+
 void VulkanContext::resetInstanceFormation()
 {
     for (uint32_t i = 0; i < OBJECT_COUNT; i++)

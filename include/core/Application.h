@@ -15,6 +15,11 @@ private:
     void mainLoop();
     void cleanup();
 
+    // RENDERER_SIM_SELFTEST=1: runs a fixed, input-free simulation
+    // sequence instead of mainLoop() and prints a checksum (see
+    // Application.cpp and tools/verify/README.md).
+    void runSimSelfTest();
+
 private:
     VulkanContext* context = nullptr;
     FrameRenderer* frameRenderer = nullptr;

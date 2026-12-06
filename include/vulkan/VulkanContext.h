@@ -385,6 +385,12 @@ public:
     void updateSpin(float deltaTime) { if (!spinPaused_) spinAngle_ += deltaTime; }
     void toggleSpinPaused() { spinPaused_ = !spinPaused_; }
 
+    // FNV-1a 64-bit hash of the whole simulation state (positions,
+    // velocities, spin angle, projectile active flag + position) - used
+    // by Application's RENDERER_SIM_SELFTEST run to prove a refactor of
+    // the simulation leaves its floating-point results bit-identical.
+    uint64_t simulationChecksum() const;
+
     LODMesh& lod(int level) { return lods_[level]; }
 
 
