@@ -114,3 +114,8 @@ graphify-out/
 # Implementation plans (local working documents)
 # =========================
 docs/superpowers/plans/
+
+# =========================
+# Personal reference material (not part of the project)
+# =========================
+stuff/
