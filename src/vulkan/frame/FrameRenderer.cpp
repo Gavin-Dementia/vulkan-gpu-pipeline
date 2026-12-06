@@ -375,7 +375,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // update MVP each frame
             UBOData ubo{};
             // model matrix - accumulated angle (not raw glfwGetTime()) so
-            // pausing via VulkanContext::toggleSpinPaused() freezes at the
+            // pausing via SceneSimulation::toggleSpinPaused() freezes at the
             // current angle instead of snapping when resumed.
             ubo.model = glm::rotate(
                 glm::mat4(1.0f),

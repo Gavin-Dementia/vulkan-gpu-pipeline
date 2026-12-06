@@ -199,7 +199,8 @@ discrete-collision tradeoff (point check, not swept) is closed by §41.
   `instanceVelocities_` into `instanceCurrentPositions_` with damping,
   sweeps the active projectile's `[previousPosition(), position()]`
   segment (not just its end-of-frame point, see §41) against every
-  instance's collision sphere (cheap `O(343)`, using `collisionRadius_` —
+  instance's collision sphere (cheap `O(343)`, using `SceneSimulation::
+  collisionRadius_` —
   a gameplay-tunable value independent of `boundingSphereRadius_`, the
   render/culling radius `culling.comp` uses; they start equal but can
   diverge), and on the *earliest* hit along that segment applies a radial
@@ -239,7 +240,7 @@ position into `previousPosition_` before integrating position at
 constant velocity, and deactivates it after a fixed lifetime (~5s), or
 immediately via `stop()` on grid impact (see "Grid collision + scatter"
 above). `previousPosition()` exposes that pre-move point alongside the
-existing `position()`, so `updateInstanceSimulation()` can sweep the
+existing `position()`, so `SceneSimulation::update()` can sweep the
 segment between them against the grid instead of testing only the
 post-move point (§41). Rendered by reusing LOD2's mesh + its own
 UBO/descriptor set/instance buffer (see `TECHNICAL_NOTES.md` §17); drawn

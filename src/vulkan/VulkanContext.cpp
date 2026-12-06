@@ -1383,7 +1383,6 @@ uint32_t VulkanContext::clusterIndexForInstance(uint32_t idx)
          + (z / CLUSTER_DIM);
 }
 
-
 glm::mat4 VulkanContext::lightViewProj() const
 {
     // Scene bounding radius: derived from the live instance positions

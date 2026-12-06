@@ -6,7 +6,7 @@
 #include "core/Projectile.h"
 
 // CPU scene simulation (VulkanContext split step 2 - see
-// docs/TECHNICAL_NOTES.md §51): the grid instances' rest formation,
+// docs/TECHNICAL_NOTES.md section 51): the grid instances' rest formation,
 // live positions and blast velocities, the shared spin, the collision
 // parameters, the deltaTime clamp and the mouse-fired projectile. No
 // Vulkan: VulkanContext owns one (VulkanContext::scene()) and uploads
@@ -42,12 +42,12 @@ public:
     // "easier to find the right feel by eye than to compute" reasoning as
     // RenderSettings' shadowBias()/lod1ScreenSize()/lod2ScreenSize(). Only
     // used by update()'s mutual-collision impulse (see
-    // TECHNICAL_NOTES.md §30); clamped since values outside [0,1] are
+    // TECHNICAL_NOTES.md section 30); clamped since values outside [0,1] are
     // physically meaningless.
     float restitution() const { return restitution_; }
     void  setRestitution(float e) { restitution_ = glm::clamp(e, 0.0f, 1.0f); }
 
-    // Interactive deltaTime clamp (see docs/TECHNICAL_NOTES.md §37) -
+    // Interactive deltaTime clamp (see docs/TECHNICAL_NOTES.md section 37) -
     // off by default, preserving this project's original uncapped-
     // deltaTime behavior. When enabled, Application::mainLoop() caps
     // deltaTime at maxDeltaTime_ before any consumer (Camera::processInput,
@@ -56,7 +56,7 @@ public:
     // point, same "a public setter clamps its own invariant" convention
     // as setRestitution() above. Runtime-tunable via the "GPU Culling
     // Stats" ImGui window, doubling as an interactive demonstration of
-    // §37's diagnosis - toggle it live at high restitution to see the
+    // section 37's diagnosis - toggle it live at high restitution to see the
     // difference a resize-triggered deltaTime spike makes with and
     // without the clamp.
     bool  clampDeltaTimeEnabled() const { return clampDeltaTimeEnabled_; }

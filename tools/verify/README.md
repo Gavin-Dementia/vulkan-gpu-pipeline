@@ -47,7 +47,15 @@ Select-String -Path $env:TEMP\v\selftest.log -Pattern '\[SimSelfTest\]'
 ```
 The checksum must be identical before and after a refactor
 (`hit=1` confirms the projectile actually reached the grid). A change
-that is meant to alter the simulation will change it.
+that is meant to alter the simulation will change it. Don't combine it
+with `RENDERER_START_PAUSED=1`: the paused spin changes the checksum.
+
+What it covers: the live positions and velocities, the spin angle and the
+projectile's active flag and position after the run. What it doesn't:
+the GPU upload of that state (object buffer, cluster spheres, TLAS
+instances, light frustum - use screenshots for those), the R-key
+`resetInstanceFormation()`, the setters and their clamps, and the
+main loop's deltaTime clamp.
 
 **Driving ImGui:** use `uiclick:X,Y` with coordinates measured on a
 screenshot of the same window size. It holds Shift, which switches to

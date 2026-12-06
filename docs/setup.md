@@ -76,7 +76,11 @@ To rebuild shaders after editing `.vert` or `.frag` files, re-run `cmake --build
 step list (resize, clicks, ImGui toggles), takes screenshots and fails on
 any validation-layer line. `tools/verify/diff-shots.py` pixel-compares
 two screenshots. Use `-StartPaused` (`RENDERER_START_PAUSED=1`) for
-deterministic before/after frames. See `tools/verify/README.md`.
+deterministic before/after frames. For the CPU scene simulation
+(projectile, blast, collision), which screenshots can't pin down,
+`RENDERER_SIM_SELFTEST=1` runs a fixed scripted sequence and prints a
+checksum that must match before and after a refactor. See
+`tools/verify/README.md`.
 
 ---
 

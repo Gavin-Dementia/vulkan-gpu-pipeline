@@ -5,7 +5,7 @@
 #include <cmath>
 
 // Moved verbatim from VulkanContext (split step 2, docs/TECHNICAL_NOTES.md
-// §51) - statement order and arithmetic are unchanged, so the floating-
+// section 51) - statement order and arithmetic are unchanged, so the floating-
 // point results are bit-identical (checked by RENDERER_SIM_SELFTEST).
 
 void SceneSimulation::init(const std::vector<glm::vec3>& restPositions, float boundingSphereRadius)
@@ -40,7 +40,7 @@ void SceneSimulation::update(float deltaTime)
     if (projectile_.isActive())
     {
         // Swept (segment-vs-sphere), not a single end-of-frame point check
-        // (see docs/TECHNICAL_NOTES.md §41) - tests the whole path the
+        // (see docs/TECHNICAL_NOTES.md section 41) - tests the whole path the
         // projectile moved this frame, [previousPosition(), position()],
         // against every instance's collision sphere, instead of only where
         // it ended up. A large enough deltaTime/speed could otherwise let
@@ -105,7 +105,7 @@ void SceneSimulation::update(float deltaTime)
     // resting instances already sit just 0.03 units apart at closest)
     // visibly clip through each other once their blast velocity settles.
     //
-    // Hybrid response (§30): a velocity impulse (equal-mass, restitution-
+    // Hybrid response (section 30): a velocity impulse (equal-mass, restitution-
     // scaled, along the contact normal) handles the visible "bounce apart"
     // motion, applied only while a pair is actually approaching
     // (velAlongNormal < 0) - a separating or already-resting pair gets no
@@ -121,7 +121,7 @@ void SceneSimulation::update(float deltaTime)
     // look. Both steps run every frame (not just on impact) in the same
     // O(n^2) unique-pair pass, so partial correction converges over a few
     // frames rather than needing a one-shot solver - same "converges over
-    // frames" reasoning §21 already established, just with the dynamic
+    // frames" reasoning section 21 already established, just with the dynamic
     // part now handled by momentum instead of a bigger position snap.
     {
         float minSeparation = 1.5f * boundingSphereRadius_;

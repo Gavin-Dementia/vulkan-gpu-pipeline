@@ -90,7 +90,7 @@ public:
     // metallicRoughness.w (see SceneData.h). >= 1.0 always (refract()
     // below 1.0 would mean the material bends light less than air, not a
     // real dielectric); the setter enforces that floor the same way
-    // VulkanContext::setRestitution() and setLod1ScreenSize() enforce
+    // SceneSimulation::setRestitution() and setLod1ScreenSize() enforce
     // their own invariants.
     float refractionIOR() const { return refractionIOR_; }
     void  setRefractionIOR(float ior) { refractionIOR_ = glm::max(ior, 1.0f); }
