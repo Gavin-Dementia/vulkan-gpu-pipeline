@@ -11,7 +11,7 @@ void VulkanBRDFLut::create(
     size_ = size;
 
     // No staging buffer/upload - starts UNDEFINED, filled entirely by
-    // the one-shot bake render pass (see VulkanContext::initEnvironment()).
+    // the one-shot bake render pass (see IblResources::bake()).
     VkImageCreateInfo imageInfo{};
     imageInfo.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     imageInfo.imageType     = VK_IMAGE_TYPE_2D;

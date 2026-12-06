@@ -3,7 +3,7 @@
 #include "vulkan/pipeline/VulkanSkyboxPipeline.h"   // reuses SkyboxPushConstants - see docs/TECHNICAL_NOTES.md §34
 
 // One-shot pipeline for baking cosine-weighted diffuse irradiance into
-// irradianceCubemap_'s 6 faces (see VulkanContext::initEnvironment()) -
+// irradianceCubemap_'s 6 faces (see IblResources::bake()) -
 // fullscreenTriangle.vert + irradianceConvolve.frag, 1 descriptor set
 // (CubeSamplerDescriptor's layout - bound to environmentCubemap_ at bake
 // time via skyboxDescriptor_, the same instance the live skybox draw

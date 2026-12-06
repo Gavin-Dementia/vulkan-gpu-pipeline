@@ -118,7 +118,6 @@ public:
     IblResources&            ibl()                { return ibl_; }
     VulkanSkyboxPipeline&    skyboxPipeline()     { return skyboxPipeline_; }
 
-
     VulkanBuffer&          projectileInstanceBuffer() { return projectileInstanceBuffer_; }
     UniformBuffer&         projectileUniformBuffer()  { return projectileUniformBuffer_; }
     VulkanDescriptor&      projectileDescriptor()     { return projectileDescriptor_; }
@@ -126,7 +125,7 @@ public:
     VulkanBuffer&          sceneDataBuffer()   { return sceneDataBuffer_; }
 
     // Shadow map + its depth-only render pass/framebuffer/pipeline - see
-    // ShadowResources.h (split step 3, docs/TECHNICAL_NOTES.md section 51).
+    // ShadowResources.h (split step 3, docs/TECHNICAL_NOTES.md §51).
     ShadowResources&        shadow()             { return shadow_; }
 
     // Offscreen scene render target for the dockable ImGui "Viewport"

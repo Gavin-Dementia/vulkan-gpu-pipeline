@@ -1350,7 +1350,8 @@ been re-tested by chance.
      before/after) and 0 px A/B, see TECHNICAL_NOTES §51.
    - [x] (3) resource sub-objects: `ShadowResources`, `IblResources`,
      `CullingResources` (`vulkan/context/`) behind `VulkanContext::
-     shadow()`/`ibl()`/`culling()`; create/destroy order unchanged.
+     shadow()`/`ibl()`/`culling()`; destroy order unchanged, culling
+     buffers now allocated before the per-LOD buffers.
      0 validation lines incl. an RT-shadows resize run, 0 px A/B,
      self-test checksum unchanged, see TECHNICAL_NOTES §51.
    - [ ] (4) ray tracing

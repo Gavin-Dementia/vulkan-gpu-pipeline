@@ -78,7 +78,7 @@ void main()
     // filtering blends fractional levels), combined with the BRDF LUT's
     // precomputed (scale, bias) pair - Karis's split-sum approximation.
     vec3 R = reflect(-V, N);
-    const float MAX_REFLECTION_LOD = 4.0; // prefilteredCubemap_'s mipLevels-1 (5-1) - see VulkanContext::initEnvironment()
+    const float MAX_REFLECTION_LOD = 4.0; // prefilteredCubemap_'s mipLevels-1 (5-1) - see IblResources::bake()
     vec3 prefilteredColor = textureLod(prefilteredMap, R, roughness * MAX_REFLECTION_LOD).rgb;
     vec2 envBRDF = texture(brdfLUT, vec2(NdotV, roughness)).rg;
     vec3 specularIBL = prefilteredColor * (kS_ambient * envBRDF.x + envBRDF.y);

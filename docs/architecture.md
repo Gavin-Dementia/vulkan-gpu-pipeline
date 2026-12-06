@@ -190,8 +190,11 @@ for culling); `SceneSimulation` keeps a copy for its separation distance.
 classes in `include/vulkan/context/`, owned by `VulkanContext` as value
 members and exposed as `shadow()`, `ibl()`, `culling()`. Each takes its
 inputs as arguments and never reaches back into `VulkanContext`;
-`VulkanContext` calls their create/destroy at the same points, in the
-same order, as when the members were its own.
+`VulkanContext` calls their create/destroy at the same points as when
+the members were its own; destroy order is unchanged, and the only
+creation-order change is that the culling buffers are now allocated
+before the per-LOD buffers (independent allocations, see
+`TECHNICAL_NOTES.md` §51).
 - `ShadowResources` — shadow map + depth-only render pass, framebuffer,
   pipeline. Two-phase: `createMap()` early in `initCore()` (the grid,
   projectile and ground-plane descriptor sets bind the map),
@@ -350,7 +353,9 @@ across multiple milestones (see `TECHNICAL_NOTES.md` §33/§34/§35).
   `mipLevels` defaults to 1 (still what `environmentCubemap_`/
   `irradianceCubemap_` use) but is a real parameter as of Milestone 3,
   which extended it for `prefilteredCubemap_`'s 5-mip chain.
-- `VulkanContext::initEnvironment()` — called right after `initCore()`,
+- `VulkanContext::initEnvironment()` (since split step 3 the bake itself
+  is `IblResources::bake()`, which `initEnvironment()` calls, and the
+  cubemaps are `ibl_` members) — called right after `initCore()`,
   before `initSceneData()`/`initCullingResources()`. Creates the
   persistent `environmentCubemap_` (512×512/face,
   `VK_FORMAT_R16G16B16A16_SFLOAT` — HDR-capable, the sun highlight is
@@ -846,7 +851,8 @@ static-clustering limitation.
   a direct indexed `0u`/`1u` into two new output buffers,
   `ClusterVisibleCamera`/`ClusterVisibleLight` (bindings 12/13) — no
   atomics needed, one thread owns one non-contended slot.
-- `VulkanContext::clusterBuffer_` — 64 cluster bounding spheres,
+- `clusterBuffer_` (a `VulkanContext` member then, `culling().clusterBuffer()`
+  since split step 3) — 64 cluster bounding spheres,
   recomputed and re-uploaded every frame in `updateInstanceSimulation()`
   right next to the existing `objectBuffer_` upload (center = member
   mean, radius = max member `dist(center,member)+boundingSphereRadius_`
@@ -865,7 +871,8 @@ static-clustering limitation.
   set/layout — `VulkanComputePipeline::create()` gained a `shaderPath`
   parameter so a second pipeline instance could point at
   `cullingCoarse.comp.spv`.
-- `VulkanContext::clusterVisibleCameraBuffer_`/`clusterVisibleLightBuffer_`
+- `clusterVisibleCameraBuffer_`/`clusterVisibleLightBuffer_` (in
+  `CullingResources` since split step 3)
   — HOST_VISIBLE like every other compute SSBO here, downloaded each
   frame in `FrameRenderer::drawFrame()` at the same safe post-fence-wait
   point the LOD visible counts already use, summed, and shown as
@@ -957,7 +964,7 @@ transposition (not bitonic).
   transposition sort descending by that distance, writes it back in
   place. Originally shared `computeDescriptor_`'s existing bindings 1-6
   (`VisibleLODN`/`IndirectLODN`) with no new buffers; M2 added bindings
-  14-19 for the special set. `VulkanContext::sortPipeline_` shares
+  14-19 for the special set. `sortPipeline_` (`CullingResources` since split step 3) shares
   `computePipelineCoarse_`'s `shaderPath`-parameter pattern.
 - `GPUCullingPass` (`FrameRenderer.cpp`) dispatches this after the fine
   culling pass, behind one more compute→compute `VkMemoryBarrier` (same

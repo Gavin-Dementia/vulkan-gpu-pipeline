@@ -2,7 +2,7 @@
 
 // IBL Milestone 2: convolves environmentMap into cosine-weighted diffuse
 // irradiance, one texel of irradianceCubemap_ at a time (see
-// VulkanContext::initEnvironment(), docs/TECHNICAL_NOTES.md §34). Runs
+// IblResources::bake(), docs/TECHNICAL_NOTES.md §34). Runs
 // once per face (6 draws) at startup, immediately after the environment
 // bake, in the same one-shot command buffer. Direction reconstruction
 // reuses the exact inverse(viewProj) technique envCapture.frag/

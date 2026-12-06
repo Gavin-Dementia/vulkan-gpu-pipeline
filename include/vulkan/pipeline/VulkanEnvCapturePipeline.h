@@ -14,7 +14,7 @@ struct SkyCapturePushConstants
 };
 
 // One-shot pipeline for baking a procedural environment into a cubemap's
-// 6 faces (see VulkanContext::initEnvironment()) - fullscreenTriangle.vert
+// 6 faces (see IblResources::bake()) - fullscreenTriangle.vert
 // + envCapture.frag, no vertex input, no descriptor set, depth disabled
 // (this render pass has no depth attachment - see
 // VulkanRenderPass::createColorOnly()). Sibling to VulkanShadowPipeline:

@@ -3,7 +3,7 @@
 // IBL Milestone 3 (see docs/TECHNICAL_NOTES.md §35): prefilters
 // environmentMap into a GGX-importance-sampled specular radiance map,
 // one (mip, face) of prefilteredCubemap_ per draw (5 mips x 6 faces = 30
-// draws total, see VulkanContext::initEnvironment()). Each mip level
+// draws total, see IblResources::bake()). Each mip level
 // stores the environment convolved for the roughness that mip
 // represents (mip/(mipLevels-1)) - mip 0 = roughness 0 (mirror-sharp),
 // higher mips = progressively rougher/blurrier. Direction reconstruction

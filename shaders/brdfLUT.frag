@@ -6,7 +6,7 @@
 // environment/texture dependency at all (unlike every other bake in
 // this codebase, this one needs no descriptor set and no push constant -
 // just the UV this fullscreen triangle already provides). One draw,
-// one 512x512 target, see VulkanContext::initEnvironment().
+// one 512x512 target, see IblResources::bake().
 //
 // IMPORTANT: this shader's geometry term uses k_IBL = roughness^2 / 2,
 // NOT triangle.frag's geometrySchlickGGX's direct-light k = (roughness+1)^2/8.

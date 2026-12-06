@@ -15,7 +15,7 @@ struct PrefilterPushConstants
 };
 
 // One-shot pipeline for baking one mip level of prefilteredCubemap_'s
-// specular prefilter (see VulkanContext::initEnvironment()) -
+// specular prefilter (see IblResources::bake()) -
 // fullscreenTriangle.vert + prefilterEnv.frag, 1 descriptor set (reuses
 // CubeSamplerDescriptor's layout - same "sample environmentCubemap_"
 // shape the irradiance bake's input already uses). One instance per mip

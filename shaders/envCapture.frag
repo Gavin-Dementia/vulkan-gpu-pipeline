@@ -1,7 +1,7 @@
 #version 450
 
 // Bakes a procedural gradient sky into one face of the environment
-// cubemap (see VulkanCubemap, VulkanContext::initEnvironment()). Runs
+// cubemap (see VulkanCubemap, IblResources::bake()). Runs
 // once per face (6 draws total) at startup, not per-frame - see
 // docs/TECHNICAL_NOTES.md for why a procedural source (rather than a
 // loaded HDR file) was chosen for this milestone, and why the sun
