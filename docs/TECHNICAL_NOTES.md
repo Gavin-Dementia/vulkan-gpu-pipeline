@@ -3943,9 +3943,9 @@ What deliberately stayed in `VulkanContext`:
 - `sceneColorEverRendered`: `resizeSceneTarget()` resets it, so it
   describes the scene target's state, not a frame statistic.
 - `rtReady()`/`rtShadowsAvailable()`/`rtGiAvailable()`: capabilities,
-  not settings. `FrameRenderer::rtShadowsActive()`/`rtGiActive()` now
-  combine a capability from `VulkanContext` with a toggle from
-  `settings()` (moved to `VulkanContext` itself in step 5).
+  not settings. `rtShadowsActive()`/`rtGiActive()` combine a capability
+  from `VulkanContext` with a toggle from `settings()`; they were added
+  to `FrameRenderer` here and moved to `VulkanContext` in step 5.
 - `resetLod2ScreenSizeToMeshDefault()` and `groundPlane()`: they need
   mesh triangle counts / own GPU geometry.
 - Collision radius, restitution, the deltaTime clamp and spin: these

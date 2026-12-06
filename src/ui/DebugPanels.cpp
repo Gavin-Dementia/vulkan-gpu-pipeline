@@ -38,9 +38,9 @@ void DebugPanels::init(VulkanContext& ctx)
 }
 
 // Moved verbatim from FrameRenderer::init()'s ImGuiPass lambda (VulkanContext
-// split step 5, docs/TECHNICAL_NOTES.md §51) - everything between
+// split step 5, docs/TECHNICAL_NOTES.md section 51) - everything between
 // ImGuiLayer::beginFrame() and ImGuiLayer::render().
-void DebugPanels::draw(const FrameStats& stats_)
+void DebugPanels::draw(const FrameStats& stats)
 {
     ImGuiID dockspaceId = ImGui::GetID("MainDockSpace");
     ImGui::DockSpaceOverViewport(dockspaceId, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
@@ -98,13 +98,13 @@ void DebugPanels::draw(const FrameStats& stats_)
 
     ImGui::Begin("GPU Culling Stats");
     // ImGui::Text("Visible: %u / %u", context->getLastVisibleCount(), VulkanContext::OBJECT_COUNT);
-    ImGui::Text("LOD0 (near):   %u", stats_.visibleCount[0]);
-    ImGui::Text("LOD1 (mid):    %u", stats_.visibleCount[1]);
-    ImGui::Text("LOD2 (far):    %u", stats_.visibleCount[2]);
+    ImGui::Text("LOD0 (near):   %u", stats.visibleCount[0]);
+    ImGui::Text("LOD1 (mid):    %u", stats.visibleCount[1]);
+    ImGui::Text("LOD2 (far):    %u", stats.visibleCount[2]);
     ImGui::Text("Total visible: %u / %u",
-        stats_.visibleCount[0] +
-        stats_.visibleCount[1] +
-        stats_.visibleCount[2],
+        stats.visibleCount[0] +
+        stats.visibleCount[1] +
+        stats.visibleCount[2],
         VulkanContext::OBJECT_COUNT);
     ImGui::Text("Camera: (%.1f, %.1f, %.1f)",
         context->camera().position().x,
@@ -118,9 +118,9 @@ void DebugPanels::draw(const FrameStats& stats_)
     // the frustum and this count should drop by 1.
     ImGui::Separator();
     ImGui::Text("Clusters visible (camera): %u / %u",
-        stats_.clusterVisibleCamera, VulkanContext::CLUSTER_COUNT);
+        stats.clusterVisibleCamera, VulkanContext::CLUSTER_COUNT);
     ImGui::Text("Clusters visible (light):   %u / %u",
-        stats_.clusterVisibleLight, VulkanContext::CLUSTER_COUNT);
+        stats.clusterVisibleLight, VulkanContext::CLUSTER_COUNT);
 
     // LOD thresholds - screen-space projected size (px), not a
     // flat world-space distance (see docs/TECHNICAL_NOTES.md for
@@ -237,7 +237,7 @@ void DebugPanels::draw(const FrameStats& stats_)
     ImGui::Text("GPU Timing (ms)");
     if (context->device().supportsTimestampQueries())
     {
-        const auto& timing = stats_.gpu;
+        const auto& timing = stats.gpu;
         ImGui::Text("Culling (Compute): %.3f", timing.cullingMs);
         if (context->rt().ready())
             ImGui::Text("Ray Tracing:       %.3f", timing.rayTracingMs);

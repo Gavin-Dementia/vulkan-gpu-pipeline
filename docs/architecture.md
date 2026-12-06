@@ -598,7 +598,8 @@ static `VkViewport` split, why not Qt) behind the approach below.
   extents happen to already be `1280×720`.
 - `ImGuiPass` (since split step 5: `DebugPanels::draw()`) calls
   `ImGui::DockSpaceOverViewport()` plus a one-time
-  `DockBuilder*` layout (Viewport centered, the 3 debug windows docked as
+  `DockBuilder*` layout (Viewport centered, the debug windows - 3 then, 4 since Phase
+  24's RT Debug - docked as
   a tabbed group on the right) so the first run already shows the
   intended layout. The scene color target is registered with
   `ImGui_ImplVulkan_AddTexture()` and displayed in a new "Viewport"
@@ -1479,7 +1480,8 @@ Image Memory Barrier (COLOR_ATTACHMENT_OUTPUT write → FRAGMENT_SHADER read)
 Begin Swapchain Render Pass (renderPass_/framebuffer_ - UI only, no 3D
    geometry draws here anymore)
         │
-UI: ImGuiPass — FrameRenderer::recordUIPass() → DebugPanels::draw() — DockSpaceOverViewport +
+UI: ImGuiPass — FrameRenderer::recordUIPass() runs the ImGuiPass lambda,
+   which calls DebugPanels::draw() — DockSpaceOverViewport +
    dockable "Viewport" window (ImGui::Image samples sceneColorTarget_) +
    stats overlay + live lighting/shadow sliders + shadow map debug
    preview + Transparency section (Grid Alpha / Refraction+IOR / Mixed
