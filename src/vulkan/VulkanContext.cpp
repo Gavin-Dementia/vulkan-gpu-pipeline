@@ -112,15 +112,15 @@ void VulkanContext::initCore()
     // both bind it at binding 3) even though its render pass/framebuffer/
     // pipeline are set up later in this function - only the image/view/
     // sampler need to exist yet.
-    shadowMap_.create(device_.getPhysical(), device_.get());
+    shadow_.createMap(device_.getPhysical(), device_.get());
 
     descriptor_.create(
         device_.get(),
         uniformBuffer_.get(),
         material_,
         sceneDataBuffer_.get(),
-        shadowMap_.view(),
-        shadowMap_.sampler()
+        shadow_.map().view(),
+        shadow_.map().sampler()
     );
 
     // Projectile gets its own UBO + descriptor set (same shared texture) -
@@ -135,8 +135,8 @@ void VulkanContext::initCore()
         projectileUniformBuffer_.get(),
         material_,
         sceneDataBuffer_.get(),
-        shadowMap_.view(),
-        shadowMap_.sampler()
+        shadow_.map().view(),
+        shadow_.map().sampler()
     );
 
     // Offscreen scene target: GeometryPass/LightingPass/PostProcess
@@ -242,20 +242,7 @@ void VulkanContext::initCore()
     // descriptor_/projectileDescriptor_, which both bind it at binding 3);
     // its render pass/framebuffer/pipeline are independent of that and are
     // created here alongside the main pipeline/framebuffer.
-    shadowRenderPass_.createDepthOnly(device_.get(), VulkanShadowMap::FORMAT);
-
-    shadowFramebuffer_.createDepthOnly(
-        device_.get(),
-        shadowRenderPass_.get(),
-        shadowMap_.view(),
-        shadowMap_.extent()
-    );
-
-    shadowPipeline_.create(
-        device_.get(),
-        shadowMap_.extent(),
-        shadowRenderPass_.get()
-    );
+    shadow_.createPass(device_.get());
 }
 
 // =========================================================
@@ -936,7 +923,7 @@ void VulkanContext::initSceneData()
     // works); its BLAS only with RT. Same mesh usage bits as the LODs.
     groundPlane_.create(device_, commandPool_.get(), device_.getGraphicsQueue(),
                         rtMeshUsage, material_, sceneDataBuffer_.get(),
-                        shadowMap_.view(), shadowMap_.sampler());
+                        shadow_.map().view(), shadow_.map().sampler());
 
     if (device_.rayTracingSupported())
     {
@@ -1517,10 +1504,7 @@ void VulkanContext::cleanup()
     depthBuffer_.destroy(device_.get());
     renderPass_.destroy(device_.get());
 
-    shadowPipeline_.destroy(device_.get());
-    shadowFramebuffer_.destroy(device_.get());
-    shadowRenderPass_.destroy(device_.get());
-    shadowMap_.destroy(device_.get());
+    shadow_.destroy(device_.get());
 
     swapchain_.destroy(device_.get());
     commandPool_.destroy(device_.get());

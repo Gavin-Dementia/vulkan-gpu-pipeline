@@ -41,6 +41,7 @@
 #include "vulkan/raytracing/RayTracingDescriptor.h"
 #include "vulkan/raytracing/VulkanRayTracingPipeline.h"
 #include "vulkan/RenderSettings.h"
+#include "vulkan/context/ShadowResources.h"
 
 
 class VulkanContext
@@ -172,10 +173,9 @@ public:
 
     VulkanBuffer&          sceneDataBuffer()   { return sceneDataBuffer_; }
 
-    VulkanShadowMap&        shadowMap()          { return shadowMap_; }
-    VulkanRenderPass&       shadowRenderPass()   { return shadowRenderPass_; }
-    VulkanFramebuffer&      shadowFramebuffer()  { return shadowFramebuffer_; }
-    VulkanShadowPipeline&   shadowPipeline()     { return shadowPipeline_; }
+    // Shadow map + its depth-only render pass/framebuffer/pipeline - see
+    // ShadowResources.h (split step 3, docs/TECHNICAL_NOTES.md section 51).
+    ShadowResources&        shadow()             { return shadow_; }
 
     // Offscreen scene render target for the dockable ImGui "Viewport"
     // panel - GeometryPass/LightingPass/PostProcess (PassStage::Graphics)
@@ -452,10 +452,7 @@ private:
 
     VulkanBuffer          sceneDataBuffer_;
 
-    VulkanShadowMap       shadowMap_;
-    VulkanRenderPass      shadowRenderPass_;
-    VulkanFramebuffer     shadowFramebuffer_;
-    VulkanShadowPipeline  shadowPipeline_;
+    ShadowResources       shadow_;
 
     VulkanSceneColorTarget sceneColorTarget_;
     VulkanDepthBuffer      sceneColorDepth_;   // independent of the swapchain's depthBuffer_

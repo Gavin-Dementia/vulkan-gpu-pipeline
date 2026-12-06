@@ -291,7 +291,7 @@ void FrameRenderer::init(VulkanContext& ctx)
     // see VulkanContext::shadowVisibleInstanceBuffer()/
     // shadowIndirectDrawBuffer()) via an indirect draw, same shape as
     // GeometryPass's per-LOD indirect draws. Runs in its own render pass
-    // (context->shadowRenderPass()/shadowFramebuffer()), wrapped
+    // (context->shadow().renderPass()/framebuffer()), wrapped
     // explicitly in drawFrame() below - not inside the main color+depth
     // render pass.
     // =====================================================
@@ -300,7 +300,7 @@ void FrameRenderer::init(VulkanContext& ctx)
         {},
         [this](VkCommandBuffer cmd)
         {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, context->shadowPipeline().get());
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, context->shadow().pipeline().get());
 
             glm::mat4 lightVP = context->lightViewProj();
 
@@ -315,7 +315,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 glm::vec3(0.0f, 1.0f, 0.0f)
             );
             vkCmdPushConstants(
-                cmd, context->shadowPipeline().layout(), VK_SHADER_STAGE_VERTEX_BIT,
+                cmd, context->shadow().pipeline().layout(), VK_SHADER_STAGE_VERTEX_BIT,
                 0, sizeof(ShadowPushConstants), &gridPc
             );
 
@@ -341,7 +341,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 projPc.lightViewProj = lightVP;
                 projPc.model = glm::mat4(1.0f);
                 vkCmdPushConstants(
-                    cmd, context->shadowPipeline().layout(), VK_SHADER_STAGE_VERTEX_BIT,
+                    cmd, context->shadow().pipeline().layout(), VK_SHADER_STAGE_VERTEX_BIT,
                     0, sizeof(ShadowPushConstants), &projPc
                 );
 
@@ -1146,7 +1146,7 @@ void FrameRenderer::init(VulkanContext& ctx)
     // window (ImGuiPass, above) can preview it - Milestone 1's
     // verification step, before any shading code samples it.
     shadowMapDebugSet_ = ImGui_ImplVulkan_AddTexture(
-        context->shadowMap().view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        context->shadow().map().view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     // Registers the offscreen scene color target so the "Viewport" window
     // (ImGuiPass, above) can display the live 3D scene - same mechanism as
@@ -1336,15 +1336,15 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
 // depth write before anything downstream samples it.
 void FrameRenderer::recordShadowPass(VkCommandBuffer cmd)
 {
-    auto& shadowMap = context->shadowMap();
+    auto& shadowMap = context->shadow().map();
 
     VkClearValue shadowClear{};
     shadowClear.depthStencil = { 1.0f, 0 };
 
     VkRenderPassBeginInfo shadowRp{};
     shadowRp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    shadowRp.renderPass = context->shadowRenderPass().get();
-    shadowRp.framebuffer = context->shadowFramebuffer().get()[0];
+    shadowRp.renderPass = context->shadow().renderPass().get();
+    shadowRp.framebuffer = context->shadow().framebuffer().get()[0];
     shadowRp.renderArea.offset = {0, 0};
     shadowRp.renderArea.extent = shadowMap.extent();
     shadowRp.clearValueCount = 1;
