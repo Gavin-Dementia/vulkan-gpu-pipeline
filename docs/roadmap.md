@@ -1371,6 +1371,17 @@ been re-tested by chance.
      verification suite first. Analysis in TECHNICAL_NOTES §51
      ("Post-split graph check").
 
+6. **Unused-code and module-cycle cleanup - done (2026-12-09).** From a
+   code_tograph check after the split (`docs/TECHNICAL_NOTES.md` §52).
+   - [x] Removed never-called `VulkanCommandPool::allocateCommandBuffer`
+     and `SceneSimulation::collisionRadius()`/`setCollisionRadius()`
+     (the member stays).
+   - [x] Folder cycles 5 -> 1: `Application` moved to `app/`,
+     `RayTracingFunctions` to `vulkan/device/`, the ImGui backend
+     `ImGuiLayer` from `VulkanContext` to `FrameRenderer`.
+   - Kept on purpose: the `resource` <-> `raytracing` cycle
+     (`GroundPlane` owns its BLAS), unused getters and const overloads.
+
 **Disputed item still pending:** `visibleInstanceBufferSpecial`/
 `indirectDrawBufferSpecial`'s always-on worst-case allocation - not yet
 decided whether to change; discussion ongoing.

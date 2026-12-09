@@ -4206,6 +4206,34 @@ times. Five pairs of modules call each other:
 Side finding: `src/graphify-out/cache/` exists (a graphify run with `src/`
 as its root). It is covered by `.gitignore:111` and not tracked.
 
+**Outcome (2026-12-09).** One commit per item, in this order:
+- U1: `allocateCommandBuffer` deleted.
+- M4: `RayTracingFunctions.h/.cpp` moved to `vulkan/device/` (in
+  `VULKAN_CORE_SRC` next to `VulkanDevice.cpp`).
+- M1 + M2: `Application.h/.cpp` moved to `include/app/` / `src/app/`
+  (new `APP_SRC` list). `core/` now holds only `Camera`, `Projectile` and
+  `SceneSimulation`, none of which includes Vulkan.
+- M3: `FrameRenderer` owns `ImGuiLayer` as `imgui_`. It is created first
+  in `FrameRenderer::init()` and destroyed last in
+  `FrameRenderer::cleanup()`. `Application` calls those right after
+  `VulkanContext::init()` and right before `VulkanContext::cleanup()`, so
+  the Vulkan create/destroy order is the same as before.
+  `VulkanContext::imguiLayer()` is gone. Verified with `run-app.ps1` with
+  RT on and with `-DisableRt`: init, main loop (ImGui pass included) and
+  cleanup with 0 validation lines. The scripted steps themselves (resize,
+  screenshots) aborted with exit 3 because the machine was in use, so
+  there is no pixel A/B for this commit. The ImGui drawing code did not
+  change, and the resize path calls the ImGui backend directly, not
+  through `ImGuiLayer`.
+- U2: accessors deleted. The member and its comment stay, and §21 notes
+  the removal. `RENDERER_SIM_SELFTEST` checksum unchanged
+  (`0x8965ce179624ce49`, `hit=1`).
+- U3, U4, M5: kept, for the reasons in the tables.
+
+Re-running code_tograph afterwards: the only module cycle left is M5,
+and the unused list is down from 19 to 15 (U1 and U2 gone;
+`VulkanContext::instance()` got its first caller from M3).
+
 ---
 
 ## Bugs encountered (and what they taught)

@@ -103,7 +103,8 @@ Application               input polling, deltaTime, world-sim tick
     │                     SceneSimulation (grid collision/scatter,
     │                     mouse-fired projectile) and the shadow / IBL /
     │                     culling / ray-tracing resource groups
-    └── FrameRenderer     per-frame sync, command recording
+    └── FrameRenderer     per-frame sync, command recording; owns the
+        │                 ImGui backend (ImGuiLayer) and DebugPanels
         └── FrameGraph    DAG of render passes across 5 stages
             ├── GPUCullingPass  [Compute] coarse per-cluster frustum test,
             │                   then fine per-object frustum test + LOD
