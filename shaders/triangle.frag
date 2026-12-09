@@ -49,6 +49,12 @@ void main()
     float NDF = distributionGGX(N, H, roughness);
     float G   = geometrySmith(N, V, L, roughness);
 
+    // @math[cook-torrance] Cook-Torrance direct lighting:
+    //   L_o = \left(k_D\frac{c}{\pi} + \frac{D\,G\,F}{4(n\cdot v)(n\cdot l)}\right) L_i\,(n\cdot l)\,s, \quad k_D = (1 - F)(1 - m)
+    // @math-var c = finalAlbedo: base colour
+    // @math-var m = metallic: metalness
+    // @math-var L_i = radiance: light colour times intensity
+    // @math-var s = shadow: visibility from sceneShadow()
     vec3  numerator   = NDF * G * F;
     float denominator = 4.0 * NdotV * NdotL + EPS;
     vec3  specular    = numerator / denominator;

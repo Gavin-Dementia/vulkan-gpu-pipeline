@@ -62,6 +62,7 @@ void main()
     float NDF = distributionGGX(N, H, roughness);
     float G   = geometrySmith(N, V, L, roughness);
 
+    // @math-ref[cook-torrance]
     vec3  numerator   = NDF * G * F;
     float denominator = 4.0 * NdotV * NdotL + EPS;
     vec3  specular    = numerator / denominator;

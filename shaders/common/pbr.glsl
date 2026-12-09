@@ -73,6 +73,11 @@ layout(push_constant) uniform MaterialPushConstants {
                              // refraction, triangle_refractive.frag only - see §45
 } material;
 
+// @math[ggx-ndf] GGX / Trowbridge-Reitz normal distribution:
+//   D = \frac{\alpha^2}{\pi\left((n\cdot h)^2(\alpha^2 - 1) + 1\right)^2}, \quad \alpha = r^2
+// @math-var \alpha = a: roughness squared (Disney / UE4 remap)
+// @math-var r = roughness: perceptual roughness
+// @math-var n\cdot h = NdotH: cosine between the normal and the half vector, clamped to 0
 float distributionGGX(vec3 N, vec3 H, float roughness)
 {
     float a      = roughness * roughness;
@@ -86,6 +91,10 @@ float distributionGGX(vec3 N, vec3 H, float roughness)
     return a2 / max(denom, EPS);
 }
 
+// @math[schlick-ggx] Schlick-GGX geometry term (direct light):
+//   G_1(v) = \frac{n\cdot v}{(n\cdot v)(1 - k) + k}, \quad k = \frac{(r + 1)^2}{8}
+// @math-var k = k: remapped roughness for direct lighting
+// @math-var n\cdot v = NdotV: cosine between the normal and the direction
 float geometrySchlickGGX(float NdotV, float roughness)
 {
     float r = roughness + 1.0;
@@ -95,6 +104,9 @@ float geometrySchlickGGX(float NdotV, float roughness)
     return NdotV / max(denom, EPS);
 }
 
+// @math[smith-g] Smith geometry term (separable):
+//   G = G_1(l)\,G_1(v)
+// @math-var G_1 = geometrySchlickGGX: Schlick-GGX term for one direction
 float geometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
 {
     float NdotV = max(dot(N, V), 0.0);
@@ -102,6 +114,10 @@ float geometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
     return geometrySchlickGGX(NdotL, roughness) * geometrySchlickGGX(NdotV, roughness);
 }
 
+// @math[fresnel-schlick] Fresnel (Schlick):
+//   F = F_0 + (1 - F_0)(1 - \cos\theta)^5
+// @math-var F_0 = F0: reflectance at normal incidence
+// @math-var \cos\theta = cosTheta: dot(H, V) for direct light
 vec3 fresnelSchlick(float cosTheta, vec3 F0)
 {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
@@ -114,6 +130,10 @@ vec3 fresnelSchlick(float cosTheta, vec3 F0)
 // from every direction, and a rough surface's Fresnel edge brightening is
 // less pronounced than a smooth one's, which this clamps for via
 // max(vec3(1.0-roughness), F0) instead of a flat vec3(1.0).
+// @math[fresnel-schlick-roughness] Fresnel (Schlick, roughness-aware, Lagarde):
+//   F = F_0 + \left(\max(1 - r, F_0) - F_0\right)(1 - \cos\theta)^5
+// @math-var F_0 = F0: reflectance at normal incidence
+// @math-var r = roughness: perceptual roughness
 vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
 {
     return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);

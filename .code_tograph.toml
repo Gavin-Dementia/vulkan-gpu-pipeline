@@ -1,0 +1,15 @@
+build_dir = "out/build/x64-Debug"
+vault     = "D:/RendererPipeline-vault"
+glsl      = ["shaders"]
+
+# std::function passes: FrameGraph::addPass stores them, the execute* functions
+# run the ones whose RGPass::stage matches (inferred "via registry" edges)
+[[dispatch]]
+registrar = "FrameGraph::addPass"
+untagged  = "PassStage::Graphics"   # RGPass::stage defaults to Graphics
+[dispatch.dispatcher]
+"FrameGraph::executeGraphics"   = "PassStage::Graphics"
+"FrameGraph::executeCompute"    = "PassStage::Compute"
+"FrameGraph::executeRayTracing" = "PassStage::RayTracing"
+"FrameGraph::executeShadow"     = "PassStage::Shadow"
+"FrameGraph::executeUI"         = "PassStage::UI"

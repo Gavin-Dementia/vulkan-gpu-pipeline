@@ -4,6 +4,10 @@ project(vulkan_gpu_pipeline)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# compile_commands.json for code_tograph (Ninja/Makefile generators only;
+# the Visual Studio generator ignores this).
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # =========================================================
 # Output directory
 # =========================================================
