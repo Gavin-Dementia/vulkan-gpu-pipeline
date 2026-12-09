@@ -171,8 +171,8 @@ relevant decision file (`docs/decisions/`).
 
 ## 7. Code questions: code_tograph vs graphify
 
-Both are set up (`.code_tograph.toml`, `graphify-out/`). Split by the
-question:
+Both are used here; their files are local and git-ignored
+(`.code_tograph.toml`, `graphify-out/`). Split by the question:
 
 - **code_tograph** (`/code-tograph`, compiler-resolved, reads the local
   code):
@@ -197,4 +197,31 @@ files are added or moved, regenerate that tree (§4) before
 list is reliable (all 19 hits were confirmed in `TECHNICAL_NOTES.md`
 §52), but calls through function pointers or `std::function` are
 invisible to it. The FrameGraph passes are covered by the `[[dispatch]]`
-rules in `.code_tograph.toml`.
+rules in the settings below.
+
+**Settings file.** `.code_tograph.toml` sits at the repo root. It is
+git-ignored because its vault path is different on every machine. On a
+new machine, create it from this template and set `vault` to any folder
+outside the repo (it is created if missing):
+
+```toml
+build_dir = "out/build/x64-Debug"   # needs compile_commands.json (Ninja; see §4)
+vault     = "D:/RendererPipeline-vault"
+glsl      = ["shaders"]
+
+# std::function passes: FrameGraph::addPass stores them, the execute* functions
+# run the ones whose RGPass::stage matches (inferred "via registry" edges)
+[[dispatch]]
+registrar = "FrameGraph::addPass"
+untagged  = "PassStage::Graphics"   # RGPass::stage defaults to Graphics
+[dispatch.dispatcher]
+"FrameGraph::executeGraphics"   = "PassStage::Graphics"
+"FrameGraph::executeCompute"    = "PassStage::Compute"
+"FrameGraph::executeRayTracing" = "PassStage::RayTracing"
+"FrameGraph::executeShadow"     = "PassStage::Shadow"
+"FrameGraph::executeUI"         = "PassStage::UI"
+```
+
+If `PassStage` gains a value or a new `FrameGraph::execute*` function
+appears, add it to `[dispatch.dispatcher]`. Without that line, the
+passes of the new stage show no "may run" edges in the graph.

@@ -111,6 +111,17 @@ Thumbs.db
 graphify-out/
 
 # =========================
+# Local tool settings / working dirs (machine-specific)
+# =========================
+# code_tograph settings: the vault path is per machine. Template in
+# docs/guides/dev-workflow.md section 7.
+.code_tograph.toml
+# superpowers plugin working dir (it also drops its own "*" .gitignore)
+.superpowers/
+# Claude Code personal settings (permissions, may hold local paths)
+.claude/settings.local.json
+
+# =========================
 # Implementation plans (local working documents)
 # =========================
 docs/superpowers/plans/
