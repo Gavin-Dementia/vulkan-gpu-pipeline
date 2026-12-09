@@ -70,7 +70,7 @@ private:
     // backend about a changed image count.
     void recreateSwapchainResources();
 
-    // drawFrame() split (roadmap.md's "Refactor backlog" #1) - each
+    // drawFrame() split (docs/planning/roadmap.md's "Refactor backlog" #1) - each
     // record*() records exactly one render pass (or, for
     // readbackFrameStats(), one CPU-side readback group) into the
     // command buffer, in the same place and with the same behavior as

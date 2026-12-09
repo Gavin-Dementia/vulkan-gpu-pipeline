@@ -1,7 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 
-// Phase 23 M1 (docs/roadmap.md / docs/TECHNICAL_NOTES.md §45) - refractive
+// Phase 23 M1 (docs/planning/roadmap.md / docs/TECHNICAL_NOTES.md §45) - refractive
 // glass/jelly/liquid variant of triangle.frag. A separate file rather than
 // a branch inside triangle.frag: this shader statically references a 3rd
 // descriptor set (sceneColorCopy below) that pipeline_/transparentPipeline_

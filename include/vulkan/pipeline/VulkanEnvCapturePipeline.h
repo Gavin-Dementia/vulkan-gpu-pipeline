@@ -19,7 +19,7 @@ struct SkyCapturePushConstants
 // (this render pass has no depth attachment - see
 // VulkanRenderPass::createColorOnly()). Sibling to VulkanShadowPipeline:
 // same "new pass gets its own dedicated pipeline class" precedent
-// (docs/setup.md §8).
+// (docs/guides/setup.md §8).
 class VulkanEnvCapturePipeline
 {
 public:

@@ -16,7 +16,7 @@ void CullingResources::createBuffers(VkPhysicalDevice physical, VkDevice device,
     // (FrameRenderer.cpp) binds this same buffer directly as its
     // per-instance vertex input, reusing culling.comp's per-frame
     // bounding-sphere data instead of a separate buffer - see
-    // architecture.md's shadow mapping notes.
+    // docs/architecture/overview.md's shadow mapping notes.
     objectBuffer_.create(
         physical, device, objSize_,
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,

@@ -475,7 +475,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             VulkanPipeline& activePipeline = refraction ? context->refractivePipeline()
                 : transparent ? context->transparentPipeline() : context->pipeline();
 
-            // Phase 23 M2 (docs/roadmap.md): mixed opaque + special-material
+            // Phase 23 M2 (docs/planning/roadmap.md): mixed opaque + special-material
             // grid instances. Off by default - normalPipeline == activePipeline
             // and the "special" bucket below is skipped entirely, so this is
             // byte-identical to pre-M2 behavior (the special buffers are also
@@ -500,7 +500,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // bool - refractivePipeline_ is the only layout with a 3rd set
             // at all, so this can never disagree with which pipeline is
             // actually bound the way a hand-computed flag could (see
-            // roadmap.md's "Refactor backlog", disputed item 4).
+            // docs/planning/roadmap.md's "Refactor backlog", disputed item 4).
             auto drawGridBucket = [&](VulkanPipeline& pipe,
                                        bool useSpecial, bool reverseOrder,
                                        const MaterialPushConstants& mat,
@@ -636,7 +636,7 @@ void FrameRenderer::init(VulkanContext& ctx)
                 vkCmdDrawIndexed(cmd, context->lod(2).indexBuffer.indexCount(), 1, 0, 0, 0);
             };
 
-            // Phase 23 M3 (docs/roadmap.md): where to interleave the
+            // Phase 23 M3 (docs/planning/roadmap.md): where to interleave the
             // projectile relative to the 3 LOD steps of whichever bucket is
             // actually alpha-blended (`transparent`) - closes the "always
             // drawn last" gap §43 left open. Only meaningful when something
@@ -669,7 +669,7 @@ void FrameRenderer::init(VulkanContext& ctx)
             // projectile's draw in at projInsertStep when the bucket is
             // alpha-blended (Phase 23 M3), otherwise drawing the whole
             // bucket in one call. Shared by both call sites below -
-            // roadmap.md's "Refactor backlog" #2, closing the
+            // docs/planning/roadmap.md's "Refactor backlog" #2, closing the
             // near-verbatim duplication between them.
             //
             // isTransparentBucket is deliberately *one* parameter serving
@@ -1012,7 +1012,7 @@ void FrameRenderer::recordShadowPass(VkCommandBuffer cmd)
     );
 }
 
-// ===== Phase 23 M1 (docs/roadmap.md): capture the *previous* frame's
+// ===== Phase 23 M1 (docs/planning/roadmap.md): capture the *previous* frame's
 // fully-composited scene into sceneColorCopy_ before this frame clears
 // and redraws sceneColorTarget_ - the source refractive materials
 // sample this frame (see triangle_refractive.frag). Gated on
@@ -1129,7 +1129,7 @@ void FrameRenderer::recordScenePass(VkCommandBuffer cmd)
     // Barrier: the scene pass's color write must finish (and become
     // visible) before ImGui's fragment shader samples it in the Viewport
     // window below - same shape as the shadow barrier above, generalized
-    // to the color attachment instead of depth (see architecture.md).
+    // to the color attachment instead of depth (see docs/architecture/overview.md).
     VkImageMemoryBarrier sceneBarrier{};
     sceneBarrier.sType             = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     sceneBarrier.oldLayout         = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -1302,7 +1302,7 @@ void FrameRenderer::drawFrame()
     if (timingEnabled)
         vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, frame.queryPool, 3);
 
-    // ===== Phase 23 M1 (docs/roadmap.md): previous-frame scene capture
+    // ===== Phase 23 M1 (docs/planning/roadmap.md): previous-frame scene capture
     // for refractive materials - see recordRefractionCopy(), gated
     // internally so this is a no-op unless refraction is actually on.
     recordRefractionCopy(frame.commandBuffer);

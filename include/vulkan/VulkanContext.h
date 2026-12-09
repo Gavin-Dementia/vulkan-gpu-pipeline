@@ -54,7 +54,7 @@ public:
                                 GRID_SIZE * GRID_SIZE * GRID_SIZE;  // 343
 
     // Hierarchical / two-stage GPU culling (coarse cluster pass + the
-    // existing fine per-object pass) - see architecture.md. Groups the
+    // existing fine per-object pass) - see docs/architecture/overview.md. Groups the
     // grid into CLUSTER_DIM^3-cell clusters; CLUSTER_DIM=2 on a 7-wide
     // grid gives 4 clusters/axis (uneven membership at the edges, fine -
     // the coarse pass never needs uniform cluster size).
@@ -68,7 +68,7 @@ public:
         IndexBuffer    indexBuffer;
         VulkanBuffer   visibleInstanceBuffer;
         IndirectDrawBuffer indirectDrawBuffer;
-        // Phase 23 M2 (docs/roadmap.md) - "special"-material sibling of
+        // Phase 23 M2 (docs/planning/roadmap.md) - "special"-material sibling of
         // the pair above, same mesh (vertexBuffer/indexBuffer are shared,
         // not duplicated), separate compacted instance list. Populated by
         // culling.comp whenever mixedMaterialsEnabled() is on; empty
@@ -131,12 +131,12 @@ public:
     // panel - GeometryPass/LightingPass/PostProcess (PassStage::Graphics)
     // now render here instead of directly to the swapchain; the swapchain's
     // own renderPass_/framebuffer_ host only the UI-stage pass. See
-    // architecture.md's "Dockable viewport" module notes.
+    // docs/architecture/overview.md's "Dockable viewport" module notes.
     VulkanSceneColorTarget& sceneColorTarget()   { return sceneColorTarget_; }
     VulkanRenderPass&       sceneRenderPass()    { return sceneRenderPass_; }
     VulkanFramebuffer&      sceneFramebuffer()   { return sceneFramebuffer_; }
 
-    // Phase 23 M1 (docs/roadmap.md) - refraction infrastructure. See
+    // Phase 23 M1 (docs/planning/roadmap.md) - refraction infrastructure. See
     // triangle_refractive.frag and FrameRenderer.cpp's pre-scene-pass copy
     // step for the full design (previous-frame capture, not a same-frame
     // render-pass split).
@@ -190,7 +190,7 @@ public:
     // Directional light's orthographic view-projection matrix, framed
     // around a fixed scene-radius constant covering the 7x7x7 grid's
     // footprint plus scatter margin - single source of truth, same
-    // discipline as Camera::getProjectionMatrix() (see architecture.md).
+    // discipline as Camera::getProjectionMatrix() (see docs/architecture/overview.md).
     glm::mat4 lightViewProj() const;
 
     // User-tunable render settings (light, shadow bias, LOD thresholds,
@@ -290,7 +290,7 @@ public:
     // The render/culling bounding sphere radius itself - the same value
     // culling.comp's LOD screen-size test uses (via the object buffer),
     // exposed so the CPU can reproduce that same screen-size-to-distance
-    // relationship elsewhere (Phase 23 M3, docs/roadmap.md - see
+    // relationship elsewhere (Phase 23 M3, docs/planning/roadmap.md - see
     // GeometryPass's projectile-insertion-point math in FrameRenderer.cpp).
     float boundingSphereRadius() const { return boundingSphereRadius_; }
 

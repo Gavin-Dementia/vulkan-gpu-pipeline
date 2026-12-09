@@ -20,7 +20,7 @@ public:
     // Usage includes TRANSFER_SRC/TRANSFER_DST unconditionally (not just
     // COLOR_ATTACHMENT|SAMPLED) so any instance of this class can serve as
     // either side of a same-format image copy - see Phase 23 M1's
-    // sceneColorCopy_ (docs/roadmap.md), which vkCmdCopyImage's the prior
+    // sceneColorCopy_ (docs/planning/roadmap.md), which vkCmdCopyImage's the prior
     // frame's fully-composited sceneColorTarget_ into a second instance of
     // this same class for refractive materials to sample.
     void create(VkPhysicalDevice physical, VkDevice device, uint32_t width, uint32_t height);

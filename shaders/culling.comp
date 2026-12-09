@@ -5,7 +5,7 @@ layout(local_size_x = 64) in;
 struct ObjectData
 {
     vec4 boundingSphere;  // xyz=center, w=radius
-    // Phase 23 M2 (docs/roadmap.md) - x = 1.0 if this instance should use
+    // Phase 23 M2 (docs/planning/roadmap.md) - x = 1.0 if this instance should use
     // the "special" material (whichever of transparentPipeline_/
     // refractivePipeline_ is globally selected, same as before M2 - see
     // GeometryPass in FrameRenderer.cpp) instead of the always-opaque

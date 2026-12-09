@@ -6,7 +6,7 @@
 // see docs/TECHNICAL_NOTES.md). Grid and projectile currently share one
 // Material instance, same "reuses the single shared texture" reasoning
 // VulkanContext already used for the single-texture design (see
-// docs/architecture.md's Lighting module notes) - a distinct per-object
+// docs/architecture/overview.md's Lighting module notes) - a distinct per-object
 // Material is future work, not needed until materials actually diverge.
 class Material
 {

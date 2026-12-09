@@ -157,7 +157,9 @@ reunited with the (still UV-less) Suzanne LOD chain (Phase 8 milestone 2
 later textured LOD0 with a different mesh - see its section below).
 
 Milestone reached: instances visibly swap mesh detail level as the
-camera moves toward/away from them (see `docs/assets/lod_demo_01.gif`).
+camera moves toward/away from them. (The demo GIF that was here,
+`lod_demo_01.gif`, was removed when the assets were trimmed in
+`bda25b4`.)
 
 ---
 
@@ -422,7 +424,7 @@ the debug UI is an extra area alongside the 3D view, not overlapping it.
   render here instead of directly to the swapchain.
 - `FrameGraph` gained a 4th `PassStage`, `UI` — the swapchain's own
   render pass now hosts *only* `ImGuiPass`, following the exact
-  extension pattern `docs/setup.md` §8 already documents ("a genuinely
+  extension pattern `docs/guides/setup.md` §8 already documents ("a genuinely
   new stage needs a new `PassStage` value + `execute*()` + a wrapper in
   `drawFrame()`, following the Shadow stage as the template").
 - `ImGuiPass` calls `ImGui::DockSpaceOverViewport()` and a one-time
@@ -1235,7 +1237,7 @@ optional ground plane so the bounce light is visible. See
   interpolation before a manual compare, repeated by the 3×3 PCF. Still
   to do: compare the same view with "Shadows: Ray traced". First
   candidate fix: hardware comparison sampling (`sampler2DShadow`). Full
-  write-up: `docs/TECHNICAL_NOTES.md`, "Open items" → shadow mapping.
+  write-up: `docs/planning/open-items.md` → shadow mapping.
 
 The previous open item (LOD1/LOD2 had no real UV data, carried since
 Phase 8 milestone 2) closed in Phase 23. See that phase's note above and
@@ -1295,7 +1297,8 @@ these. Ordered by how they were prioritized, not by size.
    special-bucket branches, is one `drawBucketWithInterleavedProjectile`
    lambda shared by both call sites. **A real regression was found and
    fixed** in the first version of this dedup - see
-   `docs/TECHNICAL_NOTES.md`'s "Bugs encountered" table (the "Projectile
+   the "Bugs encountered" table in
+   `docs/decisions/bugs.md` (the "Projectile
    silently double-drawn" row) for the full story. The fix also folded in
    two of the disputed items from the post-Phase-23 review: `drawGridBucket`
    no longer takes a caller-computed `bindRefractionSet` bool (it derives

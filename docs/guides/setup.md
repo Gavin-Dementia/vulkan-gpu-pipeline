@@ -10,8 +10,8 @@ Detailed setup and build instructions for Vulkan GPU Pipeline.
 |---|---|
 | OS | Windows 10 / 11 |
 | CMake | 3.20 |
-| Compiler | MSVC 2022 (recommended) or MinGW-w64 |
-| GPU | Vulkan 1.2 capable |
+| Compiler | MSVC 2022 or newer (recommended; last tested with MSVC 19.52) or MinGW-w64 (untested) |
+| GPU | Vulkan 1.3 capable (`VulkanInstance` requests `VK_API_VERSION_1_3`). Ray tracing (Phase 24-26) additionally needs `VK_KHR_ray_tracing_pipeline` + `VK_KHR_acceleration_structure`; without them the app falls back to the non-RT path |
 
 ---
 
@@ -89,6 +89,7 @@ checksum that must match before and after a refactor. See
 ```
 vulkan-gpu-pipeline/
 ├── assets/                    OBJ meshes, textures
+├── docs/                      project docs - start at docs/README.md (index)
 ├── include/
 │   ├── app/                   Application (main loop; owns VulkanContext + FrameRenderer)
 │   ├── core/                  Camera, Projectile, SceneSimulation (no Vulkan)
@@ -106,10 +107,14 @@ vulkan-gpu-pipeline/
 │       │                      CubeSamplerDescriptor, IBLDescriptor
 │       ├── device/            VulkanDevice, RayTracingFunctions (KHR RT entry
 │       │                      points, loaded at device creation)
+│       ├── VulkanContext.h    owns the core Vulkan objects, scene targets and
+│       │                      the context/ sub-objects
 │       ├── RenderSettings.h   UI-tunable render settings (owned by VulkanContext)
 │       ├── frame/             FrameContext, FrameRenderer, FrameGraph, FrameStats
 │       ├── instance/          InstanceData (per-instance vertex attribute)
-│       ├── lighting/          SceneData, MaterialPushConstants
+│       ├── lighting/          SceneData.h (SceneData UBO, MaterialPushConstants)
+│       ├── particles/         empty placeholder (.gitkeep) for a future particle
+│       │                      pipeline; nothing planned in docs/planning/roadmap.md yet
 │       ├── pipeline/          VulkanPipeline, VulkanComputePipeline, VulkanShadowPipeline,
 │       │                      VulkanEnvCapturePipeline, VulkanSkyboxPipeline,
 │       │                      VulkanIrradiancePipeline, VulkanPrefilterPipeline,
@@ -132,6 +137,8 @@ vulkan-gpu-pipeline/
 ├── src/                       Implementation (.cpp), mirrors include/
 ├── tools/verify/              run-app.ps1 (scripted run + screenshots + validation
 │                              check), diff-shots.py (pixel diff) - see its README
+├── tools/docs/                check_doc_refs.py (docs vs. code drift check, see
+│                              docs/guides/dev-workflow.md §1)
 └── third_party/               GLFW, GLM, ImGui, stb, tinyobjloader
 ```
 
@@ -164,15 +171,15 @@ No external package manager (vcpkg, conan) required.
 - Run: `git submodule update --init --recursive`
 
 **`WinMain` linker error**
-- CMake is configured for `WIN32_EXECUTABLE OFF` (console subsystem) — do not change this
+- `add_executable(app ...)` has no `WIN32` flag, so the app builds as a console-subsystem program with a plain `main()`; don't add `WIN32` (it would need a `WinMain`)
 
 **Assets not found at runtime / crashes with `[Texture] stbi error: can't fopen` then `abort()`**
 - The POST_BUILD step copies `assets/`/`shaders/compiled/` to `build/bin/assets/`
   and `build/bin/shaders/`, **not** `build/bin/Debug/` — but the executable
   itself is at `build/bin/Debug/app.exe` (see §4). Launch it with `build/bin`
   as the working directory, not from inside the `Debug/` subfolder, or the
-  relative asset/shader paths won't resolve (see `TECHNICAL_NOTES.md`'s
-  bugs table for what this looks like when it goes uncaught).
+  relative asset/shader paths won't resolve (see the bugs table in
+  `docs/decisions/bugs.md` for what this looks like when it goes uncaught).
 - If assets are still missing after that, manually copy or re-run `cmake --build build`
 
 ---

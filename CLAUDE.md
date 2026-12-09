@@ -1,22 +1,43 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code in this repository. Kept short on purpose; the
+details live in the docs linked below.
 
-## Where to look
+## Read first
 
-- **Build, dependencies, project layout, troubleshooting:** `docs/setup.md`
-- **Controls, feature list, demo:** `README.md`
-- **Current architecture / module responsibilities — read before any non-trivial rendering-pipeline change:** `docs/architecture.md`
-- **Why something was built the way it was, past bugs and their root causes:** `docs/TECHNICAL_NOTES.md`
-- **What's implemented vs. planned, per phase:** `docs/roadmap.md`
+- **`docs/README.md`**: which doc holds what. Start here.
+- **`docs/guides/dev-workflow.md`**: how to build, verify, edit safely,
+  commit, and keep the docs current. Read it before building, verifying
+  or committing.
+- **`docs/architecture/overview.md`**: read it before any non-trivial
+  rendering-pipeline change.
 
-Keep `docs/architecture.md`, `docs/TECHNICAL_NOTES.md`, and `docs/roadmap.md` in sync with the code when architecture changes — this repo has previously drifted (see `docs/TECHNICAL_NOTES.md` §15) and the drift itself had to be found and fixed.
+## Rules
 
-## Notes not covered elsewhere
+1. **Docs come first.** A change isn't done until the docs it affects
+   are updated: `docs/architecture/`, `docs/guides/`, `docs/planning/`,
+   and a new decision file in `docs/decisions/` (indexed in
+   `docs/TECHNICAL_NOTES.md`). A new procedure or tooling lesson goes
+   into `docs/guides/dev-workflow.md`, and this file stays short.
+2. **Every git commit and every git push needs the user's explicit
+   approval, each time.**
+3. **Before every push**, check all `.md` files for accuracy and
+   timeliness, including `python tools/docs/check_doc_refs.py`.
+4. **Never `sed -i` source files.** CRLF plus code page 950 breaks MSVC
+   (`docs/guides/dev-workflow.md` §3).
+5. **Never run a plain `cmake` on `out/build/x64-Debug`.** It wipes that
+   tree's compiler flags (`docs/guides/dev-workflow.md` §4).
+6. A new `.cpp` must be added to its explicit source list in
+   `CMakeLists.txt`.
+7. Verification means a clean build plus the running app
+   (`tools/verify/`). There is no test suite. If a check could not be
+   run, say so.
 
-- Each **git bash(commit, push etc.)** will effect the history of this respository should get approval by user.
-- Before each **git push** , check every .md to make sure the reliability and timliness is on the track.
-- No lint config and no automated test suite exist in this repo. Verification is: does it build cleanly, and does the running app look/behave correctly (culling/LOD/lighting/collision are all inherently visual). `tools/verify/` automates the second part (scripted run + screenshots + validation-line check; pixel-exact A/B with `-StartPaused`) — see `tools/verify/README.md`.
-- stdout is fully buffered when redirected to a file/pipe rather than a console, so a force-killed background run may show an empty captured log even on a successful start.
-- `CMakeLists.txt` uses **explicit source file lists** (no globbing), grouped into `set(...)` variables per subsystem — adding a new `.cpp` file requires adding it to the relevant list, not just creating the file.
-- Every `HOST_VISIBLE` buffer in this codebase is also created `HOST_COHERENT` and persistently mapped by `VulkanBuffer` — don't add a `HOST_VISIBLE`-only buffer without also handling that.
+## Code questions
+
+- **code_tograph** (`/code-tograph`) answers call-structure facts:
+  callers/callees, call paths, impact, `modules`, `changes`, shader
+  loading, formulas, unused functions.
+- **graphify** answers questions about purpose, design and concepts.
+
+The full split is in `docs/guides/dev-workflow.md` §7.

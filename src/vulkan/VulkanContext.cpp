@@ -151,7 +151,7 @@ void VulkanContext::initCore()
         sceneColorTarget_.extent()
     );
 
-    // Phase 23 M1 (docs/roadmap.md) - the refraction copy target. Same
+    // Phase 23 M1 (docs/planning/roadmap.md) - the refraction copy target. Same
     // class/extent as sceneColorTarget_ (widened usage flags let either
     // side of the copy use the same class); no render pass/framebuffer of
     // its own since it's only ever a vkCmdCopyImage destination and a
@@ -444,7 +444,7 @@ void VulkanContext::initSceneData()
 {
     // All 3 LODs now use UV/normal-mapped meshes (Phase 8 milestone 2 gave
     // LOD0 real UVs; LOD1/LOD2 followed later via Blender decimation of the
-    // same base mesh - see docs/roadmap.md's Phase 23 "Open" note) so every
+    // same base mesh - see docs/planning/roadmap.md's Phase 23 "Open" note) so every
     // LOD can sample the real texture set instead of a constant (0,0) texel.
     const std::array<std::string, 3> lodPaths = {
         "assets/suzanne_pbr.obj",
@@ -592,7 +592,7 @@ void VulkanContext::initSceneData()
 // =========================================================
 void VulkanContext::initCullingResources()
 {
-    // materialFlags.x (Phase 23 M2, docs/roadmap.md) - grown from a bare
+    // materialFlags.x (Phase 23 M2, docs/planning/roadmap.md) - grown from a bare
     // vec4 so the compute-side flag driving mixed opaque/special-material
     // instances can live somewhere; must match culling.comp's ObjectData
     // exactly (no shared C++/GLSL header in this codebase, same manual-

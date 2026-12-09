@@ -96,7 +96,7 @@ public:
     float refractionIOR() const { return refractionIOR_; }
     void  setRefractionIOR(float ior) { refractionIOR_ = glm::max(ior, 1.0f); }
 
-    // Phase 23 M2 (docs/roadmap.md) - mixed opaque + special-material
+    // Phase 23 M2 (docs/planning/roadmap.md) - mixed opaque + special-material
     // instances in the same grid. Default off, so the whole grid stays
     // one shared material (pipeline_ vs. transparentPipeline_ vs.
     // refractivePipeline_ picked by gridAlpha()/refractionEnabled(), same

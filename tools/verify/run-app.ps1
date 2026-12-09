@@ -5,7 +5,7 @@
   cleanly and reports validation-layer lines from its stdout.
 
 .DESCRIPTION
-  This repo has no automated test suite (see CLAUDE.md); verification is
+  This repo has no automated test suite (see docs/guides/dev-workflow.md); verification is
   "does it build, and does the running app look right". This script makes
   that repeatable. Typical uses:
     - 0 validation errors in RT and RENDERER_DISABLE_RT=1 modes
@@ -57,7 +57,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 if ($Exe -eq "") { $Exe = Join-Path $repo "build\bin\Debug\app.exe" }
-$workDir = Join-Path $repo "build\bin"   # assets/shaders live here, not in Debug\ (docs/setup.md)
+$workDir = Join-Path $repo "build\bin"   # assets/shaders live here, not in Debug\ (docs/guides/setup.md)
 if (-not (Test-Path $Exe)) { Write-Error "app not found: $Exe (build first)"; exit 2 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
@@ -92,7 +92,7 @@ if ($StartPaused) { $psi.EnvironmentVariables["RENDERER_START_PAUSED"] = "1" } e
 
 $p = [System.Diagnostics.Process]::Start($psi)
 # Read both pipes asynchronously: stdout is fully buffered when redirected
-# (CLAUDE.md), so it only arrives at exit - a clean close flushes it.
+# (docs/guides/dev-workflow.md section 5), so it only arrives at exit - a clean close flushes it.
 $outTask = $p.StandardOutput.ReadToEndAsync()
 $errTask = $p.StandardError.ReadToEndAsync()
 

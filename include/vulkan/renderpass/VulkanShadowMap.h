@@ -3,7 +3,7 @@
 
 // Depth-only render target sampled by the main fragment shader (unlike
 // VulkanDepthBuffer, which backs the swapchain's depth attachment and is
-// never sampled - see architecture.md). Fixed resolution, independent of
+// never sampled - see docs/architecture/overview.md). Fixed resolution, independent of
 // swapchain size, since it's rendered from the light's point of view.
 class VulkanShadowMap
 {

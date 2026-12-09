@@ -53,7 +53,7 @@ public:
     ComputeDescriptor&     computeDescriptor() { return computeDescriptor_; }
     VulkanComputePipeline& computePipeline()   { return computePipeline_; }
     // Coarse cluster-culling pass - see "Hierarchical / multi-pass GPU
-    // culling" in architecture.md. Shares computeDescriptor_'s set/layout
+    // culling" in docs/architecture/overview.md. Shares computeDescriptor_'s set/layout
     // with computePipeline_ (the fine pass) - both dispatches happen back
     // to back inside GPUCullingPass in FrameRenderer.cpp.
     VulkanComputePipeline& computePipelineCoarse() { return computePipelineCoarse_; }
@@ -82,7 +82,7 @@ public:
     // whose survivors get compacted into their own buffer/indirect-draw
     // pair, mirroring the {visibleInstanceBuffer, indirectDrawBuffer}
     // shape the LODs already use. See "Shadow mapping" in
-    // architecture.md.
+    // docs/architecture/overview.md.
     VulkanBuffer&          shadowVisibleInstanceBuffer() { return shadowVisibleInstanceBuffer_; }
     IndirectDrawBuffer&    shadowIndirectDrawBuffer()    { return shadowIndirectDrawBuffer_; }
     VulkanBuffer&          lightFrustumBuffer()          { return lightFrustumBuffer_; }

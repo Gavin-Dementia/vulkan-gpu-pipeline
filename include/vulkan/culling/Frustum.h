@@ -67,7 +67,7 @@ static_assert(sizeof(FrustumPlanes) == 128,
 // header's dependencies one-directional. Shared by GPUCullingPass
 // (culling.comp's LOD test input) and GeometryPass's Phase 23 M3
 // projectile-insertion math (both in FrameRenderer.cpp) - previously
-// computed identically by hand in both places (roadmap.md's "Refactor
+// computed identically by hand in both places (docs/planning/roadmap.md's "Refactor
 // backlog" #3).
 inline float screenProjectionScale(float sceneHeightPx, float fovYDegrees)
 {

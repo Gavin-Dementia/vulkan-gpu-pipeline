@@ -29,7 +29,7 @@ public:
     // incompatible with their own (2-set) layout - same "shaderPath
     // parameter so a second pipeline instance could target a new shader"
     // precedent VulkanComputePipeline::create() already established
-    // (Phase 13, docs/roadmap.md).
+    // (Phase 13, docs/planning/roadmap.md).
     void create(
         VkDevice device,
         VkExtent2D extent,

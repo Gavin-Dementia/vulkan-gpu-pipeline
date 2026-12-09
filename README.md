@@ -3,6 +3,9 @@
 A GPU-driven rendering framework built from scratch in C++17 and Vulkan,
 designed around a **FrameGraph DAG** for explicit pass dependency and execution ordering.
 
+Documentation: [`docs/README.md`](docs/README.md) lists every doc and what it
+covers (setup, architecture, design decisions, roadmap, development workflow).
+
 ---
 
 ## Demo
@@ -133,7 +136,7 @@ Application               input polling, deltaTime, world-sim tick
 ```
 
 The FrameGraph resolves pass execution order via **Kahn's algorithm** at build time,
-catching dependency cycles before the first frame runs. See `docs/architecture.md`
+catching dependency cycles before the first frame runs. See `docs/architecture/overview.md`
 for the full per-frame breakdown, including the world-simulation steps that run in
 `Application::mainLoop()` before `FrameRenderer::drawFrame()` is even called.
 
@@ -250,7 +253,7 @@ The Vulkan SDK must be installed on the system. All other dependencies are bundl
   §25 for why.
 - `assets/suzanne_lod1_uv.obj`/`suzanne_lod2_uv.obj` (Phase 23) are
   Blender-decimated derivatives of `suzanne_pbr.obj` above, made to close
-  the same UV gap for LOD1/LOD2 — see `docs/roadmap.md`'s Phase 8/Phase 23
+  the same UV gap for LOD1/LOD2 — see `docs/planning/roadmap.md`'s Phase 8/Phase 23
   notes.
 - `assets/test_texture.png`/`normal.png`/`metallic_roughness.png`/`ao.png`
   (Phase 20) are derived from [ambientCG](https://ambientcg.com)'s

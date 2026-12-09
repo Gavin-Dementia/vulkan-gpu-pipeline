@@ -587,7 +587,7 @@ static `VkViewport` split, why not Qt) behind the approach below.
 - `FrameGraph::PassStage` gained a 4th value, `UI`, alongside
   `Compute`/`Shadow`/`Graphics` — same "a genuinely new render pass needs
   a new stage" extension this codebase already used once for `Shadow`
-  (`docs/setup.md` §8 documents this as the sanctioned pattern).
+  (`docs/guides/setup.md` §8 documents this as the sanctioned pattern).
   `GeometryPass`/`LightingPass`/`PostProcess` stay `Graphics`, now
   understood as "the offscreen scene pass"; `ImGuiPass` moved to `UI`,
   the swapchain's own render pass — which now hosts *only* UI, no 3D
@@ -924,9 +924,9 @@ field, `lodParams`: `x` = LOD1 screen-size threshold (px), `y` = LOD2
 screen-size threshold (px), `z` = the frame's screen projection scale
 (`sceneHeightPx / (2*tan(fovY/2))`, derived every frame in
 `GPUCullingPass` from `Camera::FOV_DEGREES` — the same vertical FOV
-`Camera::getProjectionMatrix()` itself uses — and
-`VulkanSceneColorTarget::HEIGHT`, the fixed offscreen render target's
-height), `w` unused. `culling.comp` derives each object's approximate
+`Camera::getProjectionMatrix()` itself uses — and the scene render
+target's *current* height, `sceneColorTarget().extent().height`, which
+follows the Viewport size since Phase 16), `w` unused. `culling.comp` derives each object's approximate
 on-screen size as `radius * lodParams.z / camDist` (small-angle
 approximation) and compares that against `lodParams.x`/`.y`, instead of
 comparing raw distance against a flat threshold — so the same threshold
@@ -1041,7 +1041,7 @@ section in the "GPU Culling Stats" ImGui window exposes it as an
 ### Transparency shading model completion (Phase 23)
 
 Closes all three gaps Phase 21 explicitly left open. See
-`docs/TECHNICAL_NOTES.md` §45-§47 for the full designs; roadmap.md's
+`docs/TECHNICAL_NOTES.md` §45-§47 for the full designs; docs/planning/roadmap.md's
 Phase 23 entry has the milestone-by-milestone summary.
 
 - **M1 — Refraction/IOR (§45).** Global toggle
@@ -1085,7 +1085,7 @@ Phase 23 entry has the milestone-by-milestone summary.
 
 ### Ray tracing (Phase 24: infrastructure + RT Debug view; Phase 25: RT shadows; Phase 26: one-bounce GI)
 
-First step of the ray-traced GI direction (`roadmap.md`, "Next
+First step of the ray-traced GI direction (`docs/planning/roadmap.md`, "Next
 direction"; design in
 `docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`). Phase 24
 builds the plumbing and a debug view; Phase 25 adds ray-traced hard
@@ -1498,7 +1498,7 @@ Write timestamp 4 (BOTTOM_OF_PIPE) — closes the Graphics interval
 Queue Submit → Present
 ```
 
-**`FrameRenderer::drawFrame()` split** (roadmap.md's "Refactor backlog"
+**`FrameRenderer::drawFrame()` split** (docs/planning/roadmap.md's "Refactor backlog"
 #1, done): the walkthrough above spans 7 private methods now
 (`readbackFrameStats()`, `recordComputePass()`, `recordRayTracingPass()`
 (added in Phase 24), `recordShadowPass()`,

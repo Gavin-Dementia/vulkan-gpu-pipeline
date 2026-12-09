@@ -211,7 +211,7 @@ void DebugPanels::draw(const FrameStats& stats)
     if (ImGui::Checkbox("Enable Transparency Sort", &sortEnabled))
         context->settings().setTransparencySortEnabled(sortEnabled);
 
-    // Phase 23 M1 (docs/roadmap.md) - global refraction toggle,
+    // Phase 23 M1 (docs/planning/roadmap.md) - global refraction toggle,
     // takes priority over Grid Alpha above when both are set (see
     // GeometryPass's pipeline selection). IOR ~1.33 = water,
     // ~1.5 = glass.
@@ -222,7 +222,7 @@ void DebugPanels::draw(const FrameStats& stats)
     if (ImGui::SliderFloat("IOR", &ior, 1.0f, 2.5f, "%.2f"))
         context->settings().setRefractionIOR(ior);
 
-    // Phase 23 M2 (docs/roadmap.md) - mixed opaque + special-
+    // Phase 23 M2 (docs/planning/roadmap.md) - mixed opaque + special-
     // material grid. "Special" is whichever material the controls
     // above currently select (alpha-blend or refractive) - this
     // just decides how many instances get it, not what it is.
