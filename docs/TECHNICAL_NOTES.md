@@ -918,7 +918,9 @@ free to diverge via `setCollisionRadius()`. `culling.comp` and the
 `objectBuffer_` upload are untouched; only `updateInstanceSimulation()`'s
 hit test now reads `collisionRadius_`. Zero behavior change with the
 default value — this is groundwork for tuning hit-feel independently of
-visuals, not a fix for an observed problem.
+visuals, not a fix for an observed problem. (The setter never got a
+caller; it and its getter were removed in §52 U2. The separate member
+stays.)
 
 ---
 

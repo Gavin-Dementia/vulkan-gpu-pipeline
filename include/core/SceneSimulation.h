@@ -16,7 +16,7 @@ class SceneSimulation
 {
 public:
     // Stores the rest formation, resets live positions to it with zero
-    // velocity, and seeds collisionRadius() from the render/culling
+    // velocity, and seeds collisionRadius_ from the render/culling
     // bounding sphere radius (a sensible, mesh-derived default).
     void init(const std::vector<glm::vec3>& restPositions, float boundingSphereRadius);
 
@@ -27,14 +27,6 @@ public:
     void resetInstanceFormation();
 
     const std::vector<glm::vec3>& positions() const { return instanceCurrentPositions_; }
-
-    // Collision volume, independent of the render/culling bounding
-    // sphere (boundingSphereRadius_) - starts equal to it (a sensible,
-    // mesh-derived default) but can diverge, e.g. a more forgiving hit
-    // radius than the visual mesh. culling.comp is unaffected; only
-    // update()'s hit test reads this.
-    float collisionRadius() const { return collisionRadius_; }
-    void  setCollisionRadius(float r) { collisionRadius_ = r; }
 
     // Restitution (bounciness) for mutual instance-vs-instance collision
     // response - 0 = fully inelastic (no bounce), 1 = fully elastic.
@@ -93,7 +85,13 @@ private:
     // also feeds the GPU object buffer there) - sets the mutual-collision
     // minimum separation here.
     float boundingSphereRadius_ = 0.0f;
-    float collisionRadius_      = 0.0f;   // independent of boundingSphereRadius_, see accessor comment above
+    // Projectile hit volume, kept separate from the render/culling radius
+    // above (TECHNICAL_NOTES.md section 21) so it could become a more
+    // forgiving hit radius than the visual mesh. Seeded equal to it by
+    // init(); only update()'s hit test reads it. culling.comp is
+    // unaffected. Its accessors were never called and were removed
+    // (section 52 U2); add a setter back if it ever gets a UI control.
+    float collisionRadius_      = 0.0f;
     float restitution_          = 0.3f;   // mutual-collision bounciness, see accessor comment above
 
     bool  clampDeltaTimeEnabled_ = false;      // off by default - see accessor comment above
