@@ -1,4 +1,4 @@
-#include "vulkan/raytracing/RayTracingFunctions.h"
+#include "vulkan/device/RayTracingFunctions.h"
 
 #include <stdexcept>
 #include <string>

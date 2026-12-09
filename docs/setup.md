@@ -103,7 +103,8 @@ vulkan-gpu-pipeline/
 │       ├── culling/           Frustum (Gribb-Hartmann plane extraction)
 │       ├── descriptor/        VulkanDescriptor, ComputeDescriptor,
 │       │                      CubeSamplerDescriptor, IBLDescriptor
-│       ├── device/            VulkanDevice
+│       ├── device/            VulkanDevice, RayTracingFunctions (KHR RT entry
+│       │                      points, loaded at device creation)
 │       ├── RenderSettings.h   UI-tunable render settings (owned by VulkanContext)
 │       ├── frame/             FrameContext, FrameRenderer, FrameGraph, FrameStats
 │       ├── instance/          InstanceData (per-instance vertex attribute)
@@ -114,8 +115,7 @@ vulkan-gpu-pipeline/
 │       │                      VulkanBRDFLutPipeline
 │       ├── platform/          VulkanSurface
 │       ├── raytracing/        VulkanAccelerationStructure (BLAS/TLAS), VulkanRtImage,
-│       │                      RayTracingDescriptor, VulkanRayTracingPipeline,
-│       │                      RayTracingFunctions
+│       │                      RayTracingDescriptor, VulkanRayTracingPipeline
 │       ├── renderpass/        VulkanRenderPass, VulkanFramebuffer, VulkanDepthBuffer,
 │       │                      VulkanShadowMap, VulkanSceneColorTarget
 │       ├── resource/          ShaderLoader, ObjLoader, GroundPlane

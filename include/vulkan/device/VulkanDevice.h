@@ -4,7 +4,7 @@
 #include <vector>
 #include <optional>
 
-#include "vulkan/raytracing/RayTracingFunctions.h"
+#include "vulkan/device/RayTracingFunctions.h"
 
 struct QueueFamilyIndices
 {

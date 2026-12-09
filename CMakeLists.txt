@@ -160,6 +160,7 @@ set(VULKAN_CORE_SRC
     src/vulkan/core/VulkanInstance.cpp
     src/vulkan/platform/VulkanSurface.cpp
     src/vulkan/device/VulkanDevice.cpp
+    src/vulkan/device/RayTracingFunctions.cpp
 )
 
 set(VULKAN_DESCRIPTOR_SRC
@@ -219,7 +220,6 @@ set(VULKAN_CONTEXT_SRC
 )
 
 set(VULKAN_RAYTRACING_SRC
-    src/vulkan/raytracing/RayTracingFunctions.cpp
     src/vulkan/raytracing/VulkanAccelerationStructure.cpp
     src/vulkan/raytracing/VulkanRtImage.cpp
     src/vulkan/raytracing/RayTracingDescriptor.cpp
