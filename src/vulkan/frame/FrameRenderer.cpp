@@ -22,6 +22,17 @@ void FrameRenderer::init(VulkanContext& ctx)
 {
     context = &ctx;
 
+    imgui_.init(
+        context->window(),
+        context->instance().get(),
+        context->device().getPhysical(),
+        context->device().get(),
+        context->device().getGraphicsQueueFamily(),
+        context->device().getGraphicsQueue(),
+        context->renderPass().get(),
+        static_cast<uint32_t>(context->swapchain().getImageViews().size())
+    );
+
     const int MAX_FRAMES = 2;
     // Phase 24 - the RT objects keep one TLAS / descriptor set per frame
     // slot and are indexed by currentFrame; a mismatch would index past
@@ -768,9 +779,9 @@ void FrameRenderer::init(VulkanContext& ctx)
         { geometryPass },   // documents ordering; PassStage separation is what actually enforces it
         [this](VkCommandBuffer cmd)
         {
-            context->imguiLayer().beginFrame();
+            imgui_.beginFrame();
             panels_.draw(stats_);
-            context->imguiLayer().render(cmd);
+            imgui_.render(cmd);
         },
         PassStage::UI
     });
@@ -1381,6 +1392,8 @@ void FrameRenderer::cleanup()
     }
 
     delete graph;
+
+    imgui_.destroy(device);
 }
 
 void FrameRenderer::createSyncObjects()

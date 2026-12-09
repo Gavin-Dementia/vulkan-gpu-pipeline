@@ -28,17 +28,6 @@ void VulkanContext::init(GLFWwindow* window)
     initSceneData();
     initCullingResources();
 
-    imguiLayer_.init(
-        window_,
-        instance_.get(),
-        device_.getPhysical(),
-        device_.get(),
-        device_.getGraphicsQueueFamily(),
-        device_.getGraphicsQueue(),
-        renderPass_.get(),
-        swapchain_.getImageViews().size()
-    );
-
     std::cout << "Vulkan Context initialized\n";
 }
 
@@ -880,7 +869,6 @@ glm::mat4 VulkanContext::lightViewProj() const
 
 void VulkanContext::cleanup()
 {
-    imguiLayer_.destroy(device_.get());
     culling_.destroy(device_.get());
 
     skyboxPipeline_.destroy(device_.get());

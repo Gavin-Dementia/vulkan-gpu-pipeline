@@ -8,6 +8,7 @@
 #include "vulkan/VulkanContext.h"
 #include "vulkan/frame/FrameGraph.h"
 #include "ui/DebugPanels.h"
+#include "ui/ImGuiLayer.h"
 
 class FrameRenderer
 {
@@ -40,6 +41,12 @@ private:
     // resize request (split step 5 - see ui/DebugPanels.h). Drawn by
     // ImGuiPass, polled for a resize at the top of drawFrame().
     DebugPanels panels_;
+
+    // ImGui backend (GLFW + Vulkan, its own descriptor pool). Created
+    // first in init() and destroyed last in cleanup(), the same points in
+    // the Vulkan object order as when VulkanContext owned it (the end of
+    // VulkanContext::init() / the start of VulkanContext::cleanup()).
+    ImGuiLayer imgui_;
 
     // Live-resized window/swapchain (see docs/TECHNICAL_NOTES.md §39) -
     // set when vkAcquireNextImageKHR/vkQueuePresentKHR report the

@@ -700,14 +700,16 @@ the full design (the fence-reset-ordering fix in particular).
 ### FrameRenderer
 
 Owns per-frame synchronization (fence/semaphore pairs, double-buffered),
-the `FrameGraph` instance, `FrameStats` and `DebugPanels` (`panels_`).
+the `FrameGraph` instance, `FrameStats`, `DebugPanels` (`panels_`) and
+the ImGui backend `ImGuiLayer` (`imgui_`, created first in `init()` and
+destroyed last in `cleanup()`; owned by `VulkanContext` until
+`TECHNICAL_NOTES.md` §52 M3).
 `DebugPanels` (`include/ui/DebugPanels.h`, VulkanContext split step 5,
 `TECHNICAL_NOTES.md` §51) is the ImGui debug UI: the default dock
 layout, the Viewport / GPU Culling Stats / Lighting / Shadow Map / RT
 Debug windows, their ImGui texture IDs and the Viewport's queued resize.
-`ImGuiPass` only brackets it: `imguiLayer().beginFrame()`,
-`panels_.draw(stats_)`, `imguiLayer().render(cmd)` (`ImGuiLayer` stays
-the backend). `rtShadowsActive()`/`rtGiActive()` (RT capability AND the
+`ImGuiPass` only brackets it: `imgui_.beginFrame()`,
+`panels_.draw(stats_)`, `imgui_.render(cmd)`. `rtShadowsActive()`/`rtGiActive()` (RT capability AND the
 user toggle) live on `VulkanContext`, since both the passes and the
 panels read them. `drawFrame()`:
 

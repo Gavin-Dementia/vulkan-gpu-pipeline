@@ -5,7 +5,6 @@
 #include <vector>
 #include "core/Camera.h"
 #include "core/SceneSimulation.h"
-#include "ui/ImGuiLayer.h"
 
 #include "vulkan/buffer/VertexBuffer.h"
 #include "vulkan/buffer/UniformBuffer.h"
@@ -84,7 +83,6 @@ public:
 
     GLFWwindow* window()     { return window_; }
     Camera&     camera()     { return camera_; }
-    ImGuiLayer& imguiLayer() { return imguiLayer_; }
 
     VulkanDevice&          device()            { return device_; }
     VulkanSwapchain&       swapchain()         { return swapchain_; }
@@ -337,7 +335,6 @@ private:
     GLFWwindow* window_ = nullptr;
     Camera camera_;
     SceneSimulation scene_;   // see scene() above
-    ImGuiLayer imguiLayer_;
 
     VulkanInstance        instance_;
     VulkanSurface         surface_;
