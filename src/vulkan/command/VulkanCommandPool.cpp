@@ -21,17 +21,3 @@ void VulkanCommandPool::destroy(VkDevice device)
     }
 }
 
-VkCommandBuffer VulkanCommandPool::allocateCommandBuffer(VkDevice device)
-{
-    VkCommandBufferAllocateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    info.commandPool = commandPool;
-    info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    info.commandBufferCount = 1;
-
-    VkCommandBuffer cmd;
-    vkAllocateCommandBuffers(device, &info, &cmd);
-
-    return cmd;
-}
-

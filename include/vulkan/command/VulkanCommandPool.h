@@ -9,8 +9,6 @@ public:
     void create(VkDevice device, uint32_t queueFamilyIndex);
     void destroy(VkDevice device);
 
-    VkCommandBuffer allocateCommandBuffer(VkDevice device);
-
     VkCommandPool get() const { return commandPool; }
 
 private:
