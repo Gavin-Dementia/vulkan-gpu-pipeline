@@ -90,7 +90,8 @@ checksum that must match before and after a refactor. See
 vulkan-gpu-pipeline/
 ├── assets/                    OBJ meshes, textures
 ├── include/
-│   ├── core/                  Application, Camera, Projectile, SceneSimulation
+│   ├── app/                   Application (main loop; owns VulkanContext + FrameRenderer)
+│   ├── core/                  Camera, Projectile, SceneSimulation (no Vulkan)
 │   ├── ui/                    ImGuiLayer (ImGui backend), DebugPanels (debug windows)
 │   └── vulkan/
 │       ├── buffer/            VulkanBuffer, VertexBuffer, IndexBuffer,

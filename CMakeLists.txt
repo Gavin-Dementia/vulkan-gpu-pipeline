@@ -125,11 +125,18 @@ endforeach()
 add_custom_target(Shaders ALL DEPENDS ${SPIRV_SHADERS})
 
 # =========================================================
-# Core
+# App (top of the program: owns VulkanContext and FrameRenderer)
+# =========================================================
+
+set(APP_SRC
+    src/app/Application.cpp
+)
+
+# =========================================================
+# Core (Vulkan-free building blocks)
 # =========================================================
 
 set(CORE_SRC
-    src/core/Application.cpp
     src/core/Camera.cpp
     src/core/Projectile.cpp
     src/core/SceneSimulation.cpp
@@ -232,6 +239,7 @@ set(VULKAN_RAYTRACING_SRC
 
 add_executable(app
     src/main.cpp
+    ${APP_SRC}
     ${CORE_SRC}
     ${VULKAN_BUFFER_SRC}
     ${VULKAN_CORE_SRC}
