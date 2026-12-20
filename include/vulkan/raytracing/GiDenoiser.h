@@ -69,14 +69,21 @@ private:
     VulkanRtImage history_[2];       // RGBA16F: rgb, a = history length
     VulkanRtImage moments_[2];       // RGBA16F: r = E[L], g = E[L^2]
     VulkanRtImage temporal_;         // RGBA16F: rgb, a = luminance variance
+    VulkanRtImage atrous_[2];        // RGBA16F: rgb, a = variance; a-trous ping-pong
     VulkanRtImage debug_;            // RGBA16F, see debugImage()
 
     VkDescriptorPool      pool_           = VK_NULL_HANDLE;
     VkDescriptorSetLayout temporalLayout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout atrousLayout_   = VK_NULL_HANDLE;
     VkDescriptorSetLayout resolveLayout_  = VK_NULL_HANDLE;
     VkDescriptorSet       temporalSet_[2] = {};
-    VkDescriptorSet       resolveSet_[2]  = {};
+    // [parity][k]: k 0 = temporal -> atrous[0] (iteration 0, also writes
+    // history[parity]), 1 = atrous[0] -> atrous[1], 2 = atrous[1] -> atrous[0].
+    VkDescriptorSet       atrousSet_[2][3] = {};
+    // [parity][f]: Final reads atrous[f], the last iteration's output.
+    VkDescriptorSet       resolveSet_[2][2] = {};
     VulkanComputePipeline temporalPipe_;
+    VulkanComputePipeline atrousPipe_;
     VulkanComputePipeline resolvePipe_;
 
     VkExtent2D extent_{};

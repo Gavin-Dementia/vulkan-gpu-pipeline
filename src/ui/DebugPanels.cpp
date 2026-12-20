@@ -340,6 +340,9 @@ void DebugPanels::draw(const FrameStats& stats)
                 const char* views[] = { "Final", "Temporal only", "Raw", "History length", "Variance" };
                 if (ImGui::Combo("Denoise view", &view, views, IM_ARRAYSIZE(views)))
                     context->settings().setRtGiDenoiseView(view);
+                int iterations = context->settings().rtGiAtrousIterations();
+                if (ImGui::SliderInt("A-trous iterations", &iterations, 1, 5))
+                    context->settings().setRtGiAtrousIterations(iterations);
                 if (ImGui::Button("Reset history"))
                     context->rt().denoiser().requestReset();
             }

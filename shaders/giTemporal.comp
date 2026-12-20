@@ -131,6 +131,31 @@ void main()
 
     float variance = max(outMoments.y - outMoments.x * outMoments.x, 0.0);
 
+    // Short history: the temporal moments are not meaningful yet, so
+    // estimate the variance spatially from this frame's raw samples over a
+    // 7x7 window on the same instance (SVGF's fallback). The a-trous
+    // luminance stop then filters fresh pixels harder.
+    if (outLength < 4.0)
+    {
+        vec2  m   = vec2(0.0);
+        float cnt = 0.0;
+        for (int dy = -3; dy <= 3; dy++)
+        for (int dx = -3; dx <= 3; dx++)
+        {
+            ivec2 q = p + ivec2(dx, dy);
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)))
+                continue;
+            vec4 qs = imageLoad(surfaceCur, q);
+            if (qs.z <= 0.0 || floatBitsToUint(qs.w) != id)
+                continue;
+            float l = luminance(imageLoad(giRaw, q).rgb);
+            m   += vec2(l, l * l);
+            cnt += 1.0;
+        }
+        m /= max(cnt, 1.0);
+        variance = max(m.y - m.x * m.x, 0.0);
+    }
+
     imageStore(historyOut,  p, vec4(outColor, outLength));
     imageStore(momentsOut,  p, vec4(outMoments, 0.0, 0.0));
     imageStore(temporalOut, p, vec4(outColor, variance));

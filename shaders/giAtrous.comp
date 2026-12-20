@@ -1,0 +1,142 @@
+#version 460
+
+// Phase 27 - one a-trous iteration of the RT GI denoise chain (the spatial
+// half of a simplified SVGF, Schied et al. 2017). A 5x5 B3-spline kernel
+// with holes: taps are `step` pixels apart (1, 2, 4, 8, 16 over the
+// iterations), so five iterations cover a 61x61 footprint.
+//
+// Edge stops keep the filter on one surface:
+//   depth     - exp(-|dt| / (sigmaZ * |grad t . offset| + eps))
+//   normal    - pow(max(0, dot(n, nq)), 128)
+//   luminance - exp(-|dL| / (sigmaL * sqrt(gaussian3x3(variance)) + eps))
+// Sky pixels and taps on another instance get weight 0. Variance is
+// filtered with the squared weights, so it shrinks with each pass and the
+// next pass's luminance stop gets stricter.
+//
+// Iteration 0 also writes its colour into this frame's history half
+// (keeping the history length in .a): the next frame accumulates onto a
+// lightly filtered history, as in SVGF.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform readonly  image2D inputImg;   // rgb, a = variance
+layout(set = 0, binding = 1, rgba32f) uniform readonly  image2D surface;    // oct normal, t, id
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D outputImg;  // rgb, a = variance
+layout(set = 0, binding = 3, rgba16f) uniform           image2D history;    // rgb, a = length
+
+layout(push_constant) uniform Push {
+    uvec4 params;   // x = step (pixels), y = write history
+} pc;
+
+const float kSigmaZ = 1.0;
+const float kSigmaN = 128.0;
+const float kSigmaL = 4.0;
+
+vec3 octDecode(vec2 e)
+{
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0)
+        n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    return normalize(n);
+}
+
+float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+bool inside(ivec2 q, ivec2 size) { return all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, size)); }
+
+// Primary distance of a neighbour on the same instance, or the centre's own.
+float depthOr(ivec2 q, ivec2 size, uint id, float fallback)
+{
+    if (!inside(q, size))
+        return fallback;
+    vec4 s = imageLoad(surface, q);
+    return (s.z > 0.0 && floatBitsToUint(s.w) == id) ? s.z : fallback;
+}
+
+void main()
+{
+    ivec2 p    = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(inputImg);
+    if (!inside(p, size))
+        return;
+
+    vec4 centre = imageLoad(inputImg, p);
+    vec4 surf   = imageLoad(surface, p);
+
+    if (surf.z <= 0.0)
+    {
+        imageStore(outputImg, p, vec4(0.0));
+        return;
+    }
+
+    uint  id = floatBitsToUint(surf.w);
+    vec3  n  = octDecode(surf.xy);
+    float t  = surf.z;
+    float L  = luminance(centre.rgb);
+
+    // Screen-space depth gradient (one-sided where a neighbour is off-surface).
+    vec2 grad = vec2(
+        0.5 * (depthOr(p + ivec2(1, 0), size, id, t) - depthOr(p - ivec2(1, 0), size, id, t)),
+        0.5 * (depthOr(p + ivec2(0, 1), size, id, t) - depthOr(p - ivec2(0, 1), size, id, t)));
+
+    // 3x3 gaussian of the variance: a less noisy normaliser for the luminance stop.
+    float varBlur = 0.0;
+    {
+        float wsum = 0.0;
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            ivec2 q = p + ivec2(dx, dy);
+            if (!inside(q, size))
+                continue;
+            float w = (dx == 0 ? 0.5 : 0.25) * (dy == 0 ? 0.5 : 0.25);   // [1 2 1]/4 x [1 2 1]/4
+            varBlur += w * imageLoad(inputImg, q).a;
+            wsum    += w;
+        }
+        varBlur /= max(wsum, 1e-6);
+    }
+    float lumNorm = kSigmaL * sqrt(max(varBlur, 0.0)) + 1e-4;
+
+    const float h[5] = float[5](1.0 / 16.0, 1.0 / 4.0, 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
+    int step = int(pc.params.x);
+
+    vec3  sumC = vec3(0.0);
+    float sumV = 0.0;
+    float sumW = 0.0;
+
+    for (int j = -2; j <= 2; j++)
+    for (int i = -2; i <= 2; i++)
+    {
+        ivec2 off = ivec2(i, j) * step;
+        ivec2 q   = p + off;
+        if (!inside(q, size))
+            continue;
+
+        vec4 qs = imageLoad(surface, q);
+        if (qs.z <= 0.0 || floatBitsToUint(qs.w) != id)
+            continue;
+
+        vec4 qc = imageLoad(inputImg, q);
+
+        float wz = exp(-abs(qs.z - t) / (kSigmaZ * abs(dot(grad, vec2(off))) + 1e-4));
+        float wn = pow(max(dot(octDecode(qs.xy), n), 0.0), kSigmaN);
+        float wl = exp(-abs(luminance(qc.rgb) - L) / lumNorm);
+        float w  = h[i + 2] * h[j + 2] * wz * wn * wl;
+
+        sumC += w * qc.rgb;
+        sumV += w * w * qc.a;
+        sumW += w;
+    }
+
+    // The centre tap always has weight h2*h2 > 0, so sumW > 0.
+    vec3  outC = sumC / sumW;
+    float outV = sumV / (sumW * sumW);
+
+    imageStore(outputImg, p, vec4(outC, outV));
+
+    if (pc.params.y != 0u)
+    {
+        float len = imageLoad(history, p).a;
+        imageStore(history, p, vec4(outC, len));
+    }
+}

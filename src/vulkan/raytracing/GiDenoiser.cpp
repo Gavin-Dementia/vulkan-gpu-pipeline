@@ -115,6 +115,8 @@ void GiDenoiser::create(const VulkanDevice& device, VkCommandPool pool, VkQueue 
 
     temporalLayout_ = makeStorageLayout(dev, 10);
     temporalPipe_.create(dev, temporalLayout_, "shaders/compiled/giTemporal.comp.spv", sizeof(uint32_t) * 4);
+    atrousLayout_ = makeStorageLayout(dev, 4);
+    atrousPipe_.create(dev, atrousLayout_, "shaders/compiled/giAtrous.comp.spv", sizeof(uint32_t) * 4);
     resolveLayout_ = makeStorageLayout(dev, 6);
     resolvePipe_.create(dev, resolveLayout_, "shaders/compiled/giResolve.comp.spv", sizeof(uint32_t) * 4);
 
@@ -136,10 +138,13 @@ void GiDenoiser::destroy(VkDevice device)
 {
     destroyImages(device);
     resolvePipe_.destroy(device);
+    atrousPipe_.destroy(device);
     temporalPipe_.destroy(device);
     vkDestroyDescriptorSetLayout(device, resolveLayout_, nullptr);
+    vkDestroyDescriptorSetLayout(device, atrousLayout_, nullptr);
     vkDestroyDescriptorSetLayout(device, temporalLayout_, nullptr);
     resolveLayout_  = VK_NULL_HANDLE;
+    atrousLayout_   = VK_NULL_HANDLE;
     temporalLayout_ = VK_NULL_HANDLE;
 }
 
@@ -155,6 +160,7 @@ void GiDenoiser::createImages(const VulkanDevice& device, VkCommandPool pool, Vk
         surfaceHist_[i].create(device, pool, queue, width, height, kF32);
         history_[i].create(device, pool, queue, width, height);
         moments_[i].create(device, pool, queue, width, height);
+        atrous_[i].create(device, pool, queue, width, height);
     }
     temporal_.create(device, pool, queue, width, height);
     debug_.create(device, pool, queue, width, height);
@@ -170,7 +176,8 @@ void GiDenoiser::destroyImages(VkDevice device)
     for (int i = 0; i < 2; i++)
     {
         temporalSet_[i] = VK_NULL_HANDLE;
-        resolveSet_[i]  = VK_NULL_HANDLE;
+        for (VkDescriptorSet& s : atrousSet_[i])  s = VK_NULL_HANDLE;
+        for (VkDescriptorSet& s : resolveSet_[i]) s = VK_NULL_HANDLE;
     }
 
     raw_.destroy(device);
@@ -181,6 +188,7 @@ void GiDenoiser::destroyImages(VkDevice device)
         surfaceHist_[i].destroy(device);
         history_[i].destroy(device);
         moments_[i].destroy(device);
+        atrous_[i].destroy(device);
     }
     temporal_.destroy(device);
     debug_.destroy(device);
@@ -208,11 +216,25 @@ void GiDenoiser::createSets(VkDevice device, const VulkanRtImage& giOut)
             surfaceHist_[p].view(), history_[p].view(), moments_[p].view(),
             temporal_.view() });
 
-        // Binding 1 (final) = temporal until the a-trous stage exists.
-        resolveSet_[p] = allocSet(device, pool_, resolveLayout_);
-        writeImages(device, resolveSet_[p], {
-            raw_.view(), temporal_.view(), temporal_.view(), history_[p].view(),
-            giOut.view(), debug_.view() });
+        // A-trous: input, surface, output, history[p] (written by
+        // iteration 0 only, bound in every set to keep one layout).
+        const VkImageView atrousIn[3]  = { temporal_.view(),  atrous_[0].view(), atrous_[1].view() };
+        const VkImageView atrousOut[3] = { atrous_[0].view(), atrous_[1].view(), atrous_[0].view() };
+        for (int k = 0; k < 3; k++)
+        {
+            atrousSet_[p][k] = allocSet(device, pool_, atrousLayout_);
+            writeImages(device, atrousSet_[p][k], {
+                atrousIn[k], surface_.view(), atrousOut[k], history_[p].view() });
+        }
+
+        // Binding 1 (final) = the last a-trous output, atrous[f].
+        for (int f = 0; f < 2; f++)
+        {
+            resolveSet_[p][f] = allocSet(device, pool_, resolveLayout_);
+            writeImages(device, resolveSet_[p][f], {
+                raw_.view(), atrous_[f].view(), temporal_.view(), history_[p].view(),
+                giOut.view(), debug_.view() });
+        }
     }
 }
 
@@ -221,7 +243,7 @@ void GiDenoiser::createSets(VkDevice device, const VulkanRtImage& giOut)
 void GiDenoiser::initLayouts(VkCommandBuffer cmd)
 {
     VulkanRtImage* persistent[] = { &surfaceHist_[0], &surfaceHist_[1], &history_[0], &history_[1],
-                                    &moments_[0], &moments_[1], &temporal_ };
+                                    &moments_[0], &moments_[1], &temporal_, &atrous_[0], &atrous_[1] };
     for (VulkanRtImage* img : persistent)
         imageBarrier(cmd, img->image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                      0, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
@@ -254,17 +276,31 @@ void GiDenoiser::record(VkCommandBuffer cmd, uint64_t frameCounter, const GiDeno
 
     const uint32_t p = static_cast<uint32_t>(frameCounter & 1u);
 
+    // Iteration i writes atrous[i & 1]; Final reads the last one. The
+    // a-trous chain runs in every view (not only Final) so the history
+    // the next frame accumulates onto does not depend on the view.
+    const int iterations = settings.iterations < 1 ? 1 : (settings.iterations > 5 ? 5 : settings.iterations);
+    const uint32_t finalIdx = static_cast<uint32_t>((iterations - 1) & 1);
+
     if (settings.enabled)
     {
         const std::array<uint32_t, 4> temporalPush = { resetPending_ ? 1u : 0u, 0u, 0u, 0u };
         dispatch(cmd, temporalPipe_, temporalSet_[p], temporalPush.data(), sizeof(temporalPush), extent_);
         computeToCompute(cmd);
         resetPending_ = false;
+
+        for (int i = 0; i < iterations; i++)
+        {
+            const int k = (i == 0) ? 0 : (i & 1 ? 1 : 2);
+            const std::array<uint32_t, 4> atrousPush = { 1u << i, i == 0 ? 1u : 0u, 0u, 0u };
+            dispatch(cmd, atrousPipe_, atrousSet_[p][k], atrousPush.data(), sizeof(atrousPush), extent_);
+            computeToCompute(cmd);
+        }
     }
 
     const std::array<uint32_t, 4> resolvePush = {
         static_cast<uint32_t>(settings.view), settings.enabled ? 1u : 0u, 0u, 0u };
-    dispatch(cmd, resolvePipe_, resolveSet_[p], resolvePush.data(), sizeof(resolvePush), extent_);
+    dispatch(cmd, resolvePipe_, resolveSet_[p][finalIdx], resolvePush.data(), sizeof(resolvePush), extent_);
 
     imageBarrier(cmd, debug_.image(), VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
