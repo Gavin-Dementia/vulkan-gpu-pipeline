@@ -34,6 +34,9 @@ void DebugPanels::init(VulkanContext& ctx)
         rtGiDebugSet_ = ImGui_ImplVulkan_AddTexture(
             context->rt().giImage().sampler(), context->rt().giImage().view(),
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        rtGiDenoiseDebugSet_ = ImGui_ImplVulkan_AddTexture(
+            context->rt().denoiser().debugImage().sampler(), context->rt().denoiser().debugImage().view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 }
 
@@ -325,6 +328,21 @@ void DebugPanels::draw(const FrameStats& stats)
             bool showFallback = context->settings().rtGiFallbackDebug();
             if (ImGui::Checkbox("Show GI fallback (cyan)", &showFallback))
                 context->settings().setRtGiFallbackDebug(showFallback);
+
+            // Phase 27 - denoiser (GiDenoiser). Views 3/4 only change the
+            // "RT GI" image in the RT Debug window, not the viewport.
+            bool denoise = context->settings().rtGiDenoise();
+            if (ImGui::Checkbox("Denoise", &denoise))
+                context->settings().setRtGiDenoise(denoise);
+            if (denoise)
+            {
+                int view = context->settings().rtGiDenoiseView();
+                const char* views[] = { "Final", "Temporal only", "Raw", "History length", "Variance" };
+                if (ImGui::Combo("Denoise view", &view, views, IM_ARRAYSIZE(views)))
+                    context->settings().setRtGiDenoiseView(view);
+                if (ImGui::Button("Reset history"))
+                    context->rt().denoiser().requestReset();
+            }
         }
         if (!available)
         {
@@ -387,10 +405,17 @@ void DebugPanels::draw(const FrameStats& stats)
             ImGui::Image((ImTextureID)(intptr_t)rtDebugSet_, ImVec2(w, h));
 
             // Phase 26 - the GI buffer, raw HDR rgb (no tonemap).
+            // Phase 27 - after the denoiser; History length / Variance
+            // views show the denoiser's debug image instead.
             if (context->rtGiActive())
             {
-                ImGui::TextWrapped("GI buffer (raw HDR rgb)");
-                ImGui::Image((ImTextureID)(intptr_t)rtGiDebugSet_, ImVec2(w, h));
+                const int view = context->settings().rtGiDenoiseView();
+                const bool debugView = context->settings().rtGiDenoise() && view >= 3;
+                ImGui::TextWrapped(debugView ? (view == 3 ? "GI history length (heatmap, 32 = red)"
+                                                          : "GI variance (heatmap)")
+                                             : "GI buffer (HDR rgb, as the viewport uses it)");
+                ImGui::Image((ImTextureID)(intptr_t)(debugView ? rtGiDenoiseDebugSet_ : rtGiDebugSet_),
+                             ImVec2(w, h));
             }
         }
     }
@@ -436,6 +461,14 @@ void DebugPanels::onSceneTargetResized()
         ImGui_ImplVulkan_RemoveTexture(rtGiDebugSet_);
         rtGiDebugSet_ = ImGui_ImplVulkan_AddTexture(
             context->rt().giImage().sampler(), context->rt().giImage().view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    // Phase 27 - and the denoiser's debug image.
+    if (rtGiDenoiseDebugSet_ != VK_NULL_HANDLE)
+    {
+        ImGui_ImplVulkan_RemoveTexture(rtGiDenoiseDebugSet_);
+        rtGiDenoiseDebugSet_ = ImGui_ImplVulkan_AddTexture(
+            context->rt().denoiser().debugImage().sampler(), context->rt().denoiser().debugImage().view(),
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
     resizePending_ = false;

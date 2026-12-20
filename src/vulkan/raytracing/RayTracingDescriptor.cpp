@@ -17,13 +17,16 @@ VkDescriptorSetLayoutBinding makeBinding(uint32_t binding, VkDescriptorType type
 
 void RayTracingDescriptor::create(VkDevice device)
 {
-    const std::array<VkDescriptorSetLayoutBinding, 6> bindings = {
+    const std::array<VkDescriptorSetLayoutBinding, 9> bindings = {
         makeBinding(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_SHADER_STAGE_RAYGEN_BIT_KHR),
         makeBinding(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              VK_SHADER_STAGE_RAYGEN_BIT_KHR),
         makeBinding(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,             VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR),
         makeBinding(3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              VK_SHADER_STAGE_RAYGEN_BIT_KHR),
         makeBinding(4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     VK_SHADER_STAGE_RAYGEN_BIT_KHR),
         makeBinding(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+        makeBinding(6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,             VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+        makeBinding(7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              VK_SHADER_STAGE_RAYGEN_BIT_KHR),
+        makeBinding(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              VK_SHADER_STAGE_RAYGEN_BIT_KHR),
     };
 
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
@@ -35,8 +38,8 @@ void RayTracingDescriptor::create(VkDevice device)
 
     std::array<VkDescriptorPoolSize, 4> sizes{};
     sizes[0] = { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, kSlots };
-    sizes[1] = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * kSlots };
-    sizes[2] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSlots };
+    sizes[1] = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 * kSlots };
+    sizes[2] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * kSlots };
     sizes[3] = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * kSlots };
 
     VkDescriptorPoolCreateInfo poolInfo{};
@@ -89,6 +92,19 @@ void RayTracingDescriptor::update(VkDevice device, uint32_t slot, const RtDescri
     irrInfo.sampler     = res.irrSampler;
     irrInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
+    VkDescriptorBufferInfo motionInfo{};
+    motionInfo.buffer = res.motionBuffer;
+    motionInfo.offset = 0;
+    motionInfo.range  = sizeof(RtMotionData);
+
+    VkDescriptorImageInfo surfaceInfo{};
+    surfaceInfo.imageView   = res.surfaceView;
+    surfaceInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+    VkDescriptorImageInfo motionImgInfo{};
+    motionImgInfo.imageView   = res.motionView;
+    motionImgInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
     auto write = [&](uint32_t binding, VkDescriptorType type)
     {
         VkWriteDescriptorSet w{};
@@ -100,13 +116,16 @@ void RayTracingDescriptor::update(VkDevice device, uint32_t slot, const RtDescri
         return w;
     };
 
-    std::array<VkWriteDescriptorSet, 6> writes = {
+    std::array<VkWriteDescriptorSet, 9> writes = {
         write(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR),
         write(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
         write(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
         write(3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
         write(4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
         write(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
+        write(6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
+        write(7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
+        write(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
     };
     writes[0].pNext       = &asInfo;
     writes[1].pImageInfo  = &rtInfo;
@@ -114,6 +133,9 @@ void RayTracingDescriptor::update(VkDevice device, uint32_t slot, const RtDescri
     writes[3].pImageInfo  = &giInfo;
     writes[4].pImageInfo  = &envInfo;
     writes[5].pImageInfo  = &irrInfo;
+    writes[6].pBufferInfo = &motionInfo;
+    writes[7].pImageInfo  = &surfaceInfo;
+    writes[8].pImageInfo  = &motionImgInfo;
 
     vkUpdateDescriptorSets(device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }

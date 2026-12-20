@@ -6,16 +6,32 @@
 // pbr.glsl's rtDistanceAgrees() needs). Always runs when RT GI is on, so
 // the IBL descriptor set never has to be rewritten at runtime.
 //
-// Step 1 (this version): a plain copy of the raw GI image.
+// Views (GiDenoiseSettings::view): 0 Final, 1 Temporal only, 2 Raw,
+// 3 History length, 4 Variance. Views 3/4 are not irradiance: giOut then
+// gets Final and the debug image (shown only in the "RT GI" window) gets
+// the visualisation. Denoise off: giOut = raw.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 0, binding = 0, rgba16f) uniform readonly  image2D giRaw;
-layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D giOut;
+layout(set = 0, binding = 0, rgba16f) uniform readonly  image2D giRaw;      // rgb noisy, a = t
+layout(set = 0, binding = 1, rgba16f) uniform readonly  image2D finalImg;   // rgb denoised, a = variance
+layout(set = 0, binding = 2, rgba16f) uniform readonly  image2D temporal;   // rgb, a = variance
+layout(set = 0, binding = 3, rgba16f) uniform readonly  image2D history;    // a = history length
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D giOut;
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D debugOut;
 
 layout(push_constant) uniform Push {
     uvec4 params;   // x = denoise view, y = denoise enabled
 } pc;
+
+// Black -> blue -> green -> yellow -> red over t in [0, 1].
+vec3 heat(float t)
+{
+    t = clamp(t, 0.0, 1.0);
+    return clamp(vec3(1.5 - abs(4.0 * t - 3.0),
+                      1.5 - abs(4.0 * t - 2.0),
+                      1.5 - abs(4.0 * t - 1.0)), 0.0, 1.0) * min(t * 4.0, 1.0);
+}
 
 void main()
 {
@@ -23,5 +39,20 @@ void main()
     if (any(greaterThanEqual(p, imageSize(giOut))))
         return;
 
-    imageStore(giOut, p, imageLoad(giRaw, p));
+    vec4 raw  = imageLoad(giRaw, p);
+    uint view = pc.params.x;
+
+    vec3 rgb = raw.rgb;
+    if (pc.params.y != 0u)
+    {
+        if (view == 1u)      rgb = imageLoad(temporal, p).rgb;
+        else if (view != 2u) rgb = imageLoad(finalImg, p).rgb;
+
+        if (view == 3u)
+            imageStore(debugOut, p, vec4(heat(imageLoad(history, p).a / 32.0), 1.0));
+        else if (view == 4u)
+            imageStore(debugOut, p, vec4(heat(sqrt(imageLoad(finalImg, p).a) * 2.0), 1.0));
+    }
+
+    imageStore(giOut, p, vec4(rgb, raw.a));
 }

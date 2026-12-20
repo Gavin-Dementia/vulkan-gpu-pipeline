@@ -61,6 +61,17 @@ private:
 private:
     // Phase 27 - the "Lighting" window's denoise controls, as GiDenoiser takes them.
     GiDenoiseSettings denoiseSettings() const;
+    // Phase 27 - fills this frame slot's RtMotionData with last frame's
+    // camera/instance transforms and asks the denoiser for a history reset
+    // when anything in the reset list changed (see the .cpp).
+    void updateGiDenoiseInputs();
+
+    // Phase 27 - previous frame's transforms (valid while RT GI ran last frame).
+    std::array<glm::mat4, kRtMotionInstances> giPrevTransforms_{};
+    glm::mat4 giPrevViewProj_{ 1.0f };
+    glm::vec3 giPrevCamPos_{ 0.0f };
+    bool      giPrevValid_ = false;
+    std::array<float, 16> giResetKey_{};
 
     void createSyncObjects();
     void createCommandBuffers();

@@ -86,6 +86,8 @@ public:
     // Phase 27 - owns the raw GI image (RT binding 3) and the compute chain
     // that writes giImage(). Exists only when ready().
     GiDenoiser&               denoiser()       { return denoiser_; }
+    // Phase 27 - per frame slot, HOST_VISIBLE|HOST_COHERENT (RT binding 6).
+    VulkanBuffer&             motionBuffer(uint32_t slot) { return motionBuffers_[slot]; }
 
 private:
     // Phase 24 - one BLAS per LOD mesh (built once), one per-frame-slot
@@ -99,6 +101,7 @@ private:
     VulkanRtImage             giImage_;          // Phase 26, sized to the scene color target
     VulkanRayTracingPipeline  giPipeline_;       // Phase 26
     GiDenoiser                denoiser_;         // Phase 27, RT only
+    std::array<VulkanBuffer, VulkanTlas::kSlots> motionBuffers_;   // Phase 27, RT only
     bool                      giPipelineReady_ = false;
     bool                      shadowPipelineReady_ = false;
     // Phase 25 - RtGeometryEntry[kRtGeometryEntries] (LOD + ground plane

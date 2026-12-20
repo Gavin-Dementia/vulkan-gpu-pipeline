@@ -1,0 +1,137 @@
+#version 460
+
+// Phase 27 - RT GI temporal accumulation (first pass of the denoise chain,
+// docs/superpowers/specs/2026-12-20-rt-gi-denoise-design.md).
+//
+// Reprojects last frame's accumulated colour and luminance moments to this
+// pixel using rtGI.rgen's motion image, which follows the surface point
+// through its own instance's motion (grid spin, blasts, projectile) as
+// well as the camera's. A 2x2 bilinear footprint is used, keeping only the
+// taps that saw the same surface: same instance id, normals within ~25
+// degrees, and a stored distance that matches the distance this point
+// had from the previous camera. No valid tap (disocclusion) or a reset
+// restarts the history at this frame's sample.
+//
+// History images ping-pong by frame parity (GiDenoiser::record()): this set
+// reads the "prev" half and writes the "cur" half.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform readonly  image2D giRaw;        // rgb noisy, a = t
+layout(set = 0, binding = 1, rgba32f) uniform readonly  image2D surfaceCur;   // oct normal, t, id
+layout(set = 0, binding = 2, rgba32f) uniform readonly  image2D motionImg;    // prev pixel, prev dist, valid
+layout(set = 0, binding = 3, rgba32f) uniform readonly  image2D surfacePrev;
+layout(set = 0, binding = 4, rgba16f) uniform readonly  image2D historyPrev;  // rgb, a = length
+layout(set = 0, binding = 5, rgba16f) uniform readonly  image2D momentsPrev;  // r = E[L], g = E[L^2]
+layout(set = 0, binding = 6, rgba32f) uniform writeonly image2D surfaceOut;   // copy of surfaceCur
+layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D historyOut;
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D momentsOut;
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D temporalOut;  // rgb, a = variance
+
+layout(push_constant) uniform Push {
+    uvec4 params;   // x = reset history
+} pc;
+
+const float kMaxHistory = 32.0;
+
+vec3 octDecode(vec2 e)
+{
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0)
+        n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    return normalize(n);
+}
+
+float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+void main()
+{
+    ivec2 p    = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(giRaw);
+    if (any(greaterThanEqual(p, size)))
+        return;
+
+    vec4 surf = imageLoad(surfaceCur, p);
+    imageStore(surfaceOut, p, surf);
+
+    // Primary miss (sky): no surface, no history.
+    if (surf.z <= 0.0)
+    {
+        imageStore(historyOut,  p, vec4(0.0));
+        imageStore(momentsOut,  p, vec4(0.0));
+        imageStore(temporalOut, p, vec4(0.0));
+        return;
+    }
+
+    vec3  color = imageLoad(giRaw, p).rgb;
+    float lum   = luminance(color);
+    vec3  n     = octDecode(surf.xy);
+    uint  id    = floatBitsToUint(surf.w);
+
+    vec3  histColor   = vec3(0.0);
+    vec2  histMoments = vec2(0.0);
+    float histLength  = 0.0;
+    float wsum        = 0.0;
+
+    vec4 mv = imageLoad(motionImg, p);
+    if (pc.params.x == 0u && mv.w > 0.5)
+    {
+        vec2  pos  = mv.xy - 0.5;          // pixel centres -> integer grid
+        ivec2 base = ivec2(floor(pos));
+        vec2  f    = pos - vec2(base);
+        float tol  = 0.02 * mv.z + 0.05;   // same spirit as pbr.glsl rtDistanceAgrees()
+
+        for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++)
+        {
+            ivec2 q = base + ivec2(i, j);
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)))
+                continue;
+
+            vec4 ps = imageLoad(surfacePrev, q);
+            if (ps.z <= 0.0 || floatBitsToUint(ps.w) != id)
+                continue;
+            if (dot(octDecode(ps.xy), n) < 0.9)
+                continue;
+            if (abs(ps.z - mv.z) > tol)
+                continue;
+
+            float w = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+            if (w <= 0.0)
+                continue;
+
+            vec4 h = imageLoad(historyPrev, q);
+            histColor   += w * h.rgb;
+            histMoments += w * imageLoad(momentsPrev, q).rg;
+            histLength  += w * h.a;
+            wsum        += w;
+        }
+    }
+
+    vec3  outColor;
+    vec2  outMoments;
+    float outLength;
+    vec2  cur = vec2(lum, lum * lum);
+
+    if (wsum > 1e-3 && histLength / wsum >= 1.0)
+    {
+        histColor   /= wsum;
+        histMoments /= wsum;
+        outLength    = min(histLength / wsum + 1.0, kMaxHistory);
+        float alpha  = 1.0 / outLength;    // >= 1/32
+        outColor     = mix(histColor,   color, alpha);
+        outMoments   = mix(histMoments, cur,   alpha);
+    }
+    else
+    {
+        outLength  = 1.0;
+        outColor   = color;
+        outMoments = cur;
+    }
+
+    float variance = max(outMoments.y - outMoments.x * outMoments.x, 0.0);
+
+    imageStore(historyOut,  p, vec4(outColor, outLength));
+    imageStore(momentsOut,  p, vec4(outMoments, 0.0, 0.0));
+    imageStore(temporalOut, p, vec4(outColor, variance));
+}

@@ -142,13 +142,21 @@ public:
     // rt().giAvailable(). Default off.
     bool rtGiEnabled() const       { return rtGiEnabled_; }
     void setRtGiEnabled(bool on)   { rtGiEnabled_ = on; }
-    // Bounce rays per pixel per frame (no denoising until Phase 27).
+    // Bounce rays per pixel per frame (denoised by Phase 27's GiDenoiser).
     int  rtGiRaysPerPixel() const  { return rtGiRaysPerPixel_; }
     void setRtGiRaysPerPixel(int n) { rtGiRaysPerPixel_ = glm::clamp(n, 1, 16); }
     // Debug: tint pixels where sceneIrradiance() fell back from RT GI to
     // the irradiance cubemap (SceneData.lightDirection.w = 2).
     bool rtGiFallbackDebug() const     { return rtGiFallbackDebug_; }
     void setRtGiFallbackDebug(bool on) { rtGiFallbackDebug_ = on; }
+    // Phase 27 - RT GI denoiser (Lighting window). View: 0 Final,
+    // 1 Temporal only, 2 Raw, 3 History length, 4 Variance (GiDenoiseSettings).
+    bool rtGiDenoise() const              { return rtGiDenoise_; }
+    void setRtGiDenoise(bool on)          { rtGiDenoise_ = on; }
+    int  rtGiDenoiseView() const          { return rtGiDenoiseView_; }
+    void setRtGiDenoiseView(int v)        { rtGiDenoiseView_ = glm::clamp(v, 0, 4); }
+    int  rtGiAtrousIterations() const     { return rtGiAtrousIterations_; }
+    void setRtGiAtrousIterations(int n)   { rtGiAtrousIterations_ = glm::clamp(n, 1, 5); }
 
 private:
     glm::vec3             lightDirection_ = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
@@ -193,4 +201,7 @@ private:
     bool                  rtGiEnabled_ = false;
     int                   rtGiRaysPerPixel_ = 4;
     bool                  rtGiFallbackDebug_ = false;
+    bool                  rtGiDenoise_ = true;          // Phase 27
+    int                   rtGiDenoiseView_ = 0;
+    int                   rtGiAtrousIterations_ = 5;
 };

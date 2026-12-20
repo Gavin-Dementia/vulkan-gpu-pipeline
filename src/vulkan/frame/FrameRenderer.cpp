@@ -884,7 +884,56 @@ void FrameRenderer::recordComputePass(VkCommandBuffer cmd)
 // Phase 27 - the denoise controls as GiDenoiser takes them.
 GiDenoiseSettings FrameRenderer::denoiseSettings() const
 {
-    return GiDenoiseSettings{};
+    const RenderSettings& s = context->settings();
+    return GiDenoiseSettings{ s.rtGiDenoise(), s.rtGiDenoiseView(), s.rtGiAtrousIterations() };
+}
+
+// Phase 27 - runs on frames that trace RT GI, before recording.
+// Reset list (spec "Reset"): first RT GI frame or Denoise switching on,
+// light direction / colour / intensity, ground plane on/off and albedo,
+// rays per pixel, scene extent, R-key formation reset. Camera and
+// instance motion are not resets: rtGI.rgen reprojects through them.
+void FrameRenderer::updateGiDenoiseInputs()
+{
+    const RenderSettings& s = context->settings();
+    VkExtent2D ext = context->rt().image().extent();
+    const float aspect = static_cast<float>(ext.width) / static_cast<float>(ext.height);
+
+    const glm::mat4 view     = context->camera().getViewMatrix();
+    const glm::mat4 viewProj = context->camera().getProjectionMatrix(aspect) * view;
+    const glm::vec3 camPos   = glm::vec3(glm::inverse(view)[3]);
+    const auto      cur      = context->rtInstanceTransforms();
+
+    const glm::vec3 L = s.lightDirection(), C = s.lightColor(), A = s.groundAlbedo();
+    const std::array<float, 16> key = {
+        L.x, L.y, L.z, C.r, C.g, C.b, s.lightIntensity(),
+        s.groundPlaneEnabled() ? 1.0f : 0.0f, A.r, A.g, A.b,
+        static_cast<float>(s.rtGiRaysPerPixel()),
+        static_cast<float>(ext.width), static_cast<float>(ext.height),
+        static_cast<float>(context->scene().formationGeneration()),
+        s.rtGiDenoise() ? 1.0f : 0.0f };
+
+    if (!giPrevValid_ || key != giResetKey_)
+        context->rt().denoiser().requestReset();
+    giResetKey_ = key;
+
+    if (!giPrevValid_)
+    {
+        giPrevTransforms_ = cur;
+        giPrevViewProj_   = viewProj;
+        giPrevCamPos_     = camPos;
+    }
+
+    RtMotionData data;
+    data.prevViewProj = giPrevViewProj_;
+    data.prevCamPos   = glm::vec4(giPrevCamPos_, 1.0f);
+    std::copy(giPrevTransforms_.begin(), giPrevTransforms_.end(), data.prevModel);
+    context->rt().motionBuffer(currentFrame).upload(context->device().get(), &data, sizeof(data));
+
+    giPrevTransforms_ = cur;
+    giPrevViewProj_   = viewProj;
+    giPrevCamPos_     = camPos;
+    giPrevValid_      = true;
 }
 
 // ===== Ray tracing (Phase 24): outside any render pass. Rebuilds this
@@ -897,6 +946,13 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     const bool gi = context->rtGiActive();
     if (!context->rt().ready() || !(context->settings().rtDebugEnabled() || context->rtShadowsActive() || gi))
         return;
+
+    // Phase 27 - previous-frame motion data + reset check. A frame without
+    // RT GI invalidates "previous", so the next GI frame starts fresh.
+    if (gi)
+        updateGiDenoiseInputs();
+    else
+        giPrevValid_ = false;
 
     context->rt().tlas().recordBuild(cmd, currentFrame, context->buildRtInstances());
 
@@ -924,14 +980,20 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     // SHADER_READ_ONLY with stale contents, which nothing reads
     // (sceneIrradiance() is gated by SceneData.lightDirection.w).
     const bool writesRtImage = context->rtShadowsActive() || context->settings().rtDebugEnabled();
-    std::array<VkImage, 2> targets{};
+    std::array<VkImage, 4> targets{};
     uint32_t imgCount = 0;
     if (writesRtImage) targets[imgCount++] = context->rt().image().image();
-    // Phase 27 - rtGI.rgen writes the denoiser's raw image; giImage() is
-    // written afterwards by the denoise chain (see below).
-    if (gi)            targets[imgCount++] = context->rt().denoiser().raw().image();
+    // Phase 27 - rtGI.rgen writes the denoiser's raw, surface and motion
+    // images (every pixel, every GI frame); giImage() is written
+    // afterwards by the denoise chain (see below).
+    if (gi)
+    {
+        targets[imgCount++] = context->rt().denoiser().raw().image();
+        targets[imgCount++] = context->rt().denoiser().surface().image();
+        targets[imgCount++] = context->rt().denoiser().motion().image();
+    }
 
-    std::array<VkImageMemoryBarrier, 2> imgs{};
+    std::array<VkImageMemoryBarrier, 4> imgs{};
     for (uint32_t i = 0; i < imgCount; i++)
     {
         VkImageMemoryBarrier& img = imgs[i];
@@ -988,10 +1050,11 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     }
 
     // GENERAL -> SHADER_READ_ONLY for the "RT Debug" ImGui window and the
-    // lit fragment shaders. Phase 27 - only the RT image now: the raw GI
-    // image stays GENERAL (it is only ever read by the denoise chain).
+    // lit fragment shaders. Phase 27 - only the RT image now: the raw,
+    // surface and motion images stay GENERAL (only the denoise chain
+    // reads them).
     if (gi)
-        imgCount--;   // raw GI image is always the last entry
+        imgCount -= 3;   // always the last three entries
     for (uint32_t i = 0; i < imgCount; i++)
     {
         imgs[i].oldLayout     = VK_IMAGE_LAYOUT_GENERAL;

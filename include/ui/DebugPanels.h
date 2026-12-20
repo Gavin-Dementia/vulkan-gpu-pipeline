@@ -55,6 +55,8 @@ private:
     VkDescriptorSet rtDebugSet_ = VK_NULL_HANDLE;
     // Phase 26 - same, for the GI image (shown while RT GI is active).
     VkDescriptorSet rtGiDebugSet_ = VK_NULL_HANDLE;
+    // Phase 27 - the denoiser's History length / Variance image.
+    VkDescriptorSet rtGiDenoiseDebugSet_ = VK_NULL_HANDLE;
 
     // One-time default dock layout (Viewport centered, debug windows
     // docked to the right) - applied only on the first UI-stage frame so

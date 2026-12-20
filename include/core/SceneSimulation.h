@@ -64,6 +64,10 @@ public:
     // RENDERER_START_PAUSED=1 (VulkanContext::init()) - pause from frame 1.
     void setSpinPaused(bool paused) { spinPaused_ = paused; }
 
+    // Phase 27 - bumped by resetInstanceFormation() (R key), so the RT GI
+    // denoiser can drop its history. Not part of checksum().
+    uint32_t formationGeneration() const { return formationGeneration_; }
+
     Projectile&       projectile()       { return projectile_; }
     const Projectile& projectile() const { return projectile_; }
 
@@ -99,6 +103,7 @@ private:
 
     float spinAngle_    = 0.0f;   // accumulated grid rotation angle, replaces raw glfwGetTime()
     bool  spinPaused_   = false;
+    uint32_t formationGeneration_ = 0;   // Phase 27, see formationGeneration()
 
     Projectile projectile_;
 };

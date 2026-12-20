@@ -9,6 +9,8 @@ struct PrimaryPayload   // must match rtShadow.rgen / rtShadow.rchit
     vec3  n;
     vec3  origin;
     uint  slot;     // Phase 26 - geometry-table entry / material slot
+    vec3  objPos;   // Phase 27 - see rtShadow.rchit
+    uint  instanceId;
 };
 
 layout(location = 0) rayPayloadInEXT PrimaryPayload payload;

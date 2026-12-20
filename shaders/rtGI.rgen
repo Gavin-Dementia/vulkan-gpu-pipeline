@@ -16,7 +16,9 @@
 //      reaching the bounce point (unoccluded, like raster IBL) - without
 //      it every bounce point not facing the sun would be black.
 // Output: rgb = mean incoming radiance over the N samples, a = primary
-// hit distance (0 on miss). With pdf = cos/PI, that mean estimates
+// hit distance (0 on miss). Phase 27 - also the denoiser's per-pixel
+// surface (normal, t, instance id) and motion (where this surface point
+// was on screen last frame, from the previous instance transform). With pdf = cos/PI, that mean estimates
 // (1/PI) * integral(L cos), the same quantity irradianceMap stores, so
 // pbr.glsl's sceneIrradiance() can substitute it 1:1 into
 // kD * irradiance * albedo.
@@ -25,6 +27,20 @@ layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D giImage;
 layout(set = 0, binding = 4) uniform samplerCube envMap;
 layout(set = 0, binding = 5) uniform samplerCube irradianceMap;
+
+// Phase 27 - denoiser inputs (RayTracingDescriptor bindings 6-8).
+// prevModel is indexed by instance id (instanceCustomIndex bits 0-15).
+layout(set = 0, binding = 6, std430) readonly buffer Motion
+{
+    mat4 prevViewProj;
+    vec4 prevCamPos;
+    mat4 prevModel[];
+} motion;
+// xy = octahedral world normal, z = primary t (0 = miss), w = instance id bits
+layout(set = 0, binding = 7, rgba32f) uniform writeonly image2D surfaceImage;
+// xy = previous pixel position (pixel centres at +0.5), z = distance from
+// the previous camera, w = 1 if in front of the previous camera
+layout(set = 0, binding = 8, rgba32f) uniform writeonly image2D motionImage;
 
 layout(push_constant) uniform Push {
     mat4  invView;
@@ -41,6 +57,8 @@ struct PrimaryPayload   // must match rtShadow.rchit / rtShadow.rmiss
     vec3  n;
     vec3  origin;
     uint  slot;
+    vec3  objPos;       // Phase 27
+    uint  instanceId;   // Phase 27
 };
 
 layout(location = 0) rayPayloadEXT PrimaryPayload hit;
@@ -90,6 +108,16 @@ vec3 slotAlbedo(uint slot)
     return vec3(1.0);
 }
 
+// Octahedral normal encoding (Cigolle et al. 2014).
+vec2 octEncode(vec3 n)
+{
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    vec2 e = n.xy;
+    if (n.z < 0.0)
+        e = (1.0 - abs(n.yx)) * vec2(e.x >= 0.0 ? 1.0 : -1.0, e.y >= 0.0 ? 1.0 : -1.0);
+    return e;
+}
+
 void main()
 {
     ivec2 pixel = ivec2(gl_LaunchIDEXT.xy);
@@ -111,6 +139,8 @@ void main()
     if (hit.t < 0.0)
     {
         imageStore(giImage, pixel, vec4(0.0));
+        imageStore(surfaceImage, pixel, vec4(0.0));
+        imageStore(motionImage, pixel, vec4(0.0));
         return;
     }
 
@@ -118,6 +148,21 @@ void main()
     float primaryT      = hit.t;
     vec3  primaryN      = hit.n;
     vec3  primaryOrigin = hit.origin;
+
+    // Phase 27 - surface + motion for the denoiser.
+    uint id = hit.instanceId;
+    imageStore(surfaceImage, pixel, vec4(octEncode(primaryN), primaryT, uintBitsToFloat(id)));
+
+    vec4 prevWorld = motion.prevModel[id] * vec4(hit.objPos, 1.0);
+    vec4 prevClip  = motion.prevViewProj * prevWorld;
+    vec4 mv = vec4(0.0);
+    if (prevClip.w > 1e-4)
+    {
+        vec2 prevNdc = prevClip.xy / prevClip.w;
+        mv = vec4((prevNdc * 0.5 + 0.5) * vec2(gl_LaunchSizeEXT.xy),
+                  length(prevWorld.xyz - motion.prevCamPos.xyz), 1.0);
+    }
+    imageStore(motionImage, pixel, mv);
 
     vec3 toLight = normalize(-pc.lightDir.xyz);
     uint rays = max(pc.params.y, 1u);

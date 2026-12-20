@@ -286,6 +286,10 @@ public:
     // rtShadow.rchit reads vertices from; Phase 26 - also the material
     // slot: 0 grid, 2 projectile, 3 ground plane).
     std::vector<VkAccelerationStructureInstanceKHR> buildRtInstances() const;
+    // Phase 27 - the model matrix of every TLAS instance id (see above),
+    // identity for ids not present this frame. buildRtInstances() uses it;
+    // FrameRenderer keeps last frame's copy for the GI denoiser's motion.
+    std::array<glm::mat4, kRtMotionInstances> rtInstanceTransforms() const;
 
     // The render/culling bounding sphere radius itself - the same value
     // culling.comp's LOD screen-size test uses (via the object buffer),

@@ -184,4 +184,5 @@ void SceneSimulation::resetInstanceFormation()
 {
     instanceCurrentPositions_ = restPositions_;
     std::fill(instanceVelocities_.begin(), instanceVelocities_.end(), glm::vec3(0.0f));
+    formationGeneration_++;
 }

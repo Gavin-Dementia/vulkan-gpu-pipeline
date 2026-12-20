@@ -36,7 +36,12 @@ public:
                   uint32_t width, uint32_t height, const VulkanRtImage& giOut);
     void destroy(VkDevice device);
 
-    VulkanRtImage& raw() { return raw_; }
+    VulkanRtImage& raw()        { return raw_; }
+    VulkanRtImage& surface()    { return surface_; }   // RT binding 7
+    VulkanRtImage& motion()     { return motion_; }    // RT binding 8
+    // "RT GI" window image for the History length / Variance views.
+    // SHADER_READ_ONLY outside record().
+    VulkanRtImage& debugImage() { return debug_; }
 
     // Records the denoise chain. Expects raw() written by the RT pass
     // (GENERAL, made visible here) and giOut in GENERAL; leaves giOut in
@@ -51,13 +56,30 @@ private:
     void destroyImages(VkDevice device);
     void createSets(VkDevice device, const VulkanRtImage& giOut);
 
-    VulkanRtImage raw_;          // RGBA16F: rgb noisy irradiance, a = primary t
+    void initLayouts(VkCommandBuffer cmd);
 
-    VkDescriptorPool      pool_          = VK_NULL_HANDLE;
-    VkDescriptorSetLayout resolveLayout_ = VK_NULL_HANDLE;
-    VkDescriptorSet       resolveSet_    = VK_NULL_HANDLE;
+    // Written by rtGI.rgen every frame (FrameRenderer transitions them
+    // UNDEFINED -> GENERAL before the trace).
+    VulkanRtImage raw_;          // RGBA16F: rgb noisy irradiance, a = primary t
+    VulkanRtImage surface_;      // RGBA32F: oct normal xy, t (0 = miss), id bits
+    VulkanRtImage motion_;       // RGBA32F: prev pixel xy, prev distance, valid
+    // Persistent (GENERAL from the first record() on); [2] = ping-pong by
+    // frame parity, not by frame slot.
+    VulkanRtImage surfaceHist_[2];   // RGBA32F, copy of surface_
+    VulkanRtImage history_[2];       // RGBA16F: rgb, a = history length
+    VulkanRtImage moments_[2];       // RGBA16F: r = E[L], g = E[L^2]
+    VulkanRtImage temporal_;         // RGBA16F: rgb, a = luminance variance
+    VulkanRtImage debug_;            // RGBA16F, see debugImage()
+
+    VkDescriptorPool      pool_           = VK_NULL_HANDLE;
+    VkDescriptorSetLayout temporalLayout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout resolveLayout_  = VK_NULL_HANDLE;
+    VkDescriptorSet       temporalSet_[2] = {};
+    VkDescriptorSet       resolveSet_[2]  = {};
+    VulkanComputePipeline temporalPipe_;
     VulkanComputePipeline resolvePipe_;
 
     VkExtent2D extent_{};
     bool       resetPending_ = true;
+    bool       layoutsReady_ = false;   // persistent images still in SHADER_READ_ONLY
 };

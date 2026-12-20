@@ -28,6 +28,8 @@ struct PrimaryPayload   // must match rtShadow.rchit / rtShadow.rmiss
     vec3  n;        // smooth normal, already on the ray's side
     vec3  origin;   // shadow-ray origin
     uint  slot;     // Phase 26 - material slot (unused here)
+    vec3  objPos;   // Phase 27 - unused here (see rtShadow.rchit)
+    uint  instanceId;
 };
 
 layout(location = 0) rayPayloadEXT PrimaryPayload primary;

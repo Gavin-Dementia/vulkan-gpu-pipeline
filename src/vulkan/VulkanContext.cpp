@@ -698,34 +698,44 @@ VkAccelerationStructureInstanceKHR makeRtInstance(const glm::mat4& m, uint32_t c
 }
 }
 
+static_assert(VulkanContext::OBJECT_COUNT + 2 == kRtMotionInstances,
+              "kRtMotionInstances must cover grid + projectile + ground plane ids");
+
+std::array<glm::mat4, kRtMotionInstances> VulkanContext::rtInstanceTransforms() const
+{
+    std::array<glm::mat4, kRtMotionInstances> m;
+    m.fill(glm::mat4(1.0f));
+
+    const glm::mat4 spin = glm::rotate(glm::mat4(1.0f), scene_.spinAngle(), glm::vec3(0.0f, 1.0f, 0.0f));
+    for (uint32_t i = 0; i < OBJECT_COUNT; i++)
+        m[i] = glm::translate(glm::mat4(1.0f), scene_.positions()[i]) * spin;
+
+    // Projectile: identity model matrix + its position (see
+    // FrameRenderer's projUbo.model / projectileInstanceBuffer_).
+    m[OBJECT_COUNT] = glm::translate(glm::mat4(1.0f), scene_.projectile().position());
+
+    // Phase 26 - ground plane: same translation its raster instance buffer carries.
+    m[OBJECT_COUNT + 1] = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, GroundPlane::kGroundY, 0.0f));
+    return m;
+}
+
 std::vector<VkAccelerationStructureInstanceKHR> VulkanContext::buildRtInstances() const
 {
     std::vector<VkAccelerationStructureInstanceKHR> out;
     out.reserve(OBJECT_COUNT + 2);
 
-    const glm::mat4 spin = glm::rotate(glm::mat4(1.0f), scene_.spinAngle(), glm::vec3(0.0f, 1.0f, 0.0f));
+    const auto m = rtInstanceTransforms();
 
     for (uint32_t i = 0; i < OBJECT_COUNT; i++)
-    {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), scene_.positions()[i]) * spin;
-        out.push_back(makeRtInstance(m, i | (0u << 16), rt_.blas(0).address()));
-    }
+        out.push_back(makeRtInstance(m[i], i | (0u << 16), rt_.blas(0).address()));
 
-    // Projectile: identity model matrix + its position (see
-    // FrameRenderer's projUbo.model / projectileInstanceBuffer_).
     if (scene_.projectile().isActive())
-    {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), scene_.projectile().position());
-        out.push_back(makeRtInstance(m, OBJECT_COUNT | (2u << 16), rt_.blas(2).address()));
-    }
+        out.push_back(makeRtInstance(m[OBJECT_COUNT], OBJECT_COUNT | (2u << 16), rt_.blas(2).address()));
 
-    // Phase 26 - ground plane: same translation its raster instance buffer
-    // carries, geometry-table entry / material slot 3.
+    // Phase 26 - ground plane: geometry-table entry / material slot 3.
     if (settings_.groundPlaneEnabled())
-    {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, GroundPlane::kGroundY, 0.0f));
-        out.push_back(makeRtInstance(m, (OBJECT_COUNT + 1) | (3u << 16), groundPlane_.blasAddress()));
-    }
+        out.push_back(makeRtInstance(m[OBJECT_COUNT + 1], (OBJECT_COUNT + 1) | (3u << 16),
+                                     groundPlane_.blasAddress()));
 
     return out;
 }

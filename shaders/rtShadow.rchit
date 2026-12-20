@@ -43,6 +43,10 @@ struct PrimaryPayload
     uint  slot;     // Phase 26 - geometry-table entry = material slot
                     // (0 grid, 2 projectile, 3 ground plane); rtGI.rgen
                     // picks the bounce albedo by it
+    vec3  objPos;   // Phase 27 - object-space hit point (before the
+                    // terminator offset); rtGI.rgen reprojects it with the
+                    // previous frame's instance transform
+    uint  instanceId; // Phase 27 - instanceCustomIndex bits 0-15
 };
 
 layout(location = 0) rayPayloadInEXT PrimaryPayload payload;
@@ -107,4 +111,6 @@ void main()
     payload.n      = nSmooth;
     payload.origin = PpWorld + nGeom * 0.005;
     payload.slot   = lod;
+    payload.objPos = P;
+    payload.instanceId = uint(gl_InstanceCustomIndexEXT) & 0xFFFFu;
 }

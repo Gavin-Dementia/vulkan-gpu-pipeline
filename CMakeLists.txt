@@ -79,6 +79,7 @@ set(SHADER_SRC
     ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/rtShadowOcclusion.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/rtGI.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/giTemporal.comp
     ${CMAKE_SOURCE_DIR}/shaders/giResolve.comp
     ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rchit
 )

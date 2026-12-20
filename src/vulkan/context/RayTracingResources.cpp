@@ -56,6 +56,12 @@ void RayTracingResources::create(const VulkanDevice& device, VkCommandPool pool,
 
     // Phase 27 - before writeDescriptors(): binding 3 is its raw image.
     denoiser_.create(device, pool, queue, giImage_.extent().width, giImage_.extent().height, giImage_);
+    for (auto& b : motionBuffers_)
+    {
+        b.create(device.getPhysical(), device.get(), sizeof(RtMotionData),
+                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
 
     descriptor_.create(device.get());
     writeDescriptors(device.get(), envView, envSampler, irrView, irrSampler);
@@ -122,9 +128,12 @@ void RayTracingResources::writeDescriptors(VkDevice device,
     res.envSampler    = envSampler;
     res.irrView       = irrView;
     res.irrSampler    = irrSampler;
+    res.surfaceView   = denoiser_.surface().view();
+    res.motionView    = denoiser_.motion().view();
     for (uint32_t slot = 0; slot < VulkanTlas::kSlots; slot++)
     {
         res.tlas = tlas_.handle(slot);
+        res.motionBuffer = motionBuffers_[slot].get();
         descriptor_.update(device, slot, res);
     }
 }
@@ -135,6 +144,8 @@ void RayTracingResources::writeDescriptors(VkDevice device,
 void RayTracingResources::destroy(const VulkanDevice& device)
 {
     denoiser_.destroy(device.get());
+    for (auto& b : motionBuffers_)
+        b.destroy(device.get());
     giPipeline_.destroy(device);
     giPipelineReady_ = false;
     shadowPipeline_.destroy(device);

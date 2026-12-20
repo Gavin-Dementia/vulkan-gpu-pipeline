@@ -76,6 +76,34 @@ void dispatch(VkCommandBuffer cmd, const VulkanComputePipeline& pipe, VkDescript
     vkCmdDispatch(cmd, (extent.width + 7) / 8, (extent.height + 7) / 8, 1);
 }
 
+void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to,
+                  VkAccessFlags srcAccess, VkAccessFlags dstAccess,
+                  VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage)
+{
+    VkImageMemoryBarrier b{};
+    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image               = image;
+    b.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    b.oldLayout           = from;
+    b.newLayout           = to;
+    b.srcAccessMask       = srcAccess;
+    b.dstAccessMask       = dstAccess;
+    vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+}
+
+void computeToCompute(VkCommandBuffer cmd)
+{
+    VkMemoryBarrier m{};
+    m.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    m.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    m.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         0, 1, &m, 0, nullptr, 0, nullptr);
+}
+
+constexpr VkFormat kF32 = VK_FORMAT_R32G32B32A32_SFLOAT;
 constexpr uint32_t kMaxSets      = 16;
 constexpr uint32_t kMaxImageDesc = 128;
 }
@@ -85,7 +113,9 @@ void GiDenoiser::create(const VulkanDevice& device, VkCommandPool pool, VkQueue 
 {
     VkDevice dev = device.get();
 
-    resolveLayout_ = makeStorageLayout(dev, 2);
+    temporalLayout_ = makeStorageLayout(dev, 10);
+    temporalPipe_.create(dev, temporalLayout_, "shaders/compiled/giTemporal.comp.spv", sizeof(uint32_t) * 4);
+    resolveLayout_ = makeStorageLayout(dev, 6);
     resolvePipe_.create(dev, resolveLayout_, "shaders/compiled/giResolve.comp.spv", sizeof(uint32_t) * 4);
 
     createImages(device, pool, queue, width, height);
@@ -106,8 +136,11 @@ void GiDenoiser::destroy(VkDevice device)
 {
     destroyImages(device);
     resolvePipe_.destroy(device);
+    temporalPipe_.destroy(device);
     vkDestroyDescriptorSetLayout(device, resolveLayout_, nullptr);
-    resolveLayout_ = VK_NULL_HANDLE;
+    vkDestroyDescriptorSetLayout(device, temporalLayout_, nullptr);
+    resolveLayout_  = VK_NULL_HANDLE;
+    temporalLayout_ = VK_NULL_HANDLE;
 }
 
 void GiDenoiser::createImages(const VulkanDevice& device, VkCommandPool pool, VkQueue queue,
@@ -115,6 +148,17 @@ void GiDenoiser::createImages(const VulkanDevice& device, VkCommandPool pool, Vk
 {
     extent_ = { width, height };
     raw_.create(device, pool, queue, width, height);
+    surface_.create(device, pool, queue, width, height, kF32);
+    motion_.create(device, pool, queue, width, height, kF32);
+    for (int i = 0; i < 2; i++)
+    {
+        surfaceHist_[i].create(device, pool, queue, width, height, kF32);
+        history_[i].create(device, pool, queue, width, height);
+        moments_[i].create(device, pool, queue, width, height);
+    }
+    temporal_.create(device, pool, queue, width, height);
+    debug_.create(device, pool, queue, width, height);
+    layoutsReady_ = false;
 }
 
 void GiDenoiser::destroyImages(VkDevice device)
@@ -123,9 +167,23 @@ void GiDenoiser::destroyImages(VkDevice device)
     if (pool_ != VK_NULL_HANDLE)
         vkDestroyDescriptorPool(device, pool_, nullptr);
     pool_ = VK_NULL_HANDLE;
-    resolveSet_ = VK_NULL_HANDLE;
+    for (int i = 0; i < 2; i++)
+    {
+        temporalSet_[i] = VK_NULL_HANDLE;
+        resolveSet_[i]  = VK_NULL_HANDLE;
+    }
 
     raw_.destroy(device);
+    surface_.destroy(device);
+    motion_.destroy(device);
+    for (int i = 0; i < 2; i++)
+    {
+        surfaceHist_[i].destroy(device);
+        history_[i].destroy(device);
+        moments_[i].destroy(device);
+    }
+    temporal_.destroy(device);
+    debug_.destroy(device);
 }
 
 void GiDenoiser::createSets(VkDevice device, const VulkanRtImage& giOut)
@@ -139,25 +197,76 @@ void GiDenoiser::createSets(VkDevice device, const VulkanRtImage& giOut)
     if (vkCreateDescriptorPool(device, &info, nullptr, &pool_) != VK_SUCCESS)
         throw std::runtime_error("GiDenoiser: failed to create descriptor pool");
 
-    resolveSet_ = allocSet(device, pool_, resolveLayout_);
-    writeImages(device, resolveSet_, { raw_.view(), giOut.view() });
+    // Set p reads the (1 - p) history half and writes the p half.
+    for (int p = 0; p < 2; p++)
+    {
+        const int q = 1 - p;
+        temporalSet_[p] = allocSet(device, pool_, temporalLayout_);
+        writeImages(device, temporalSet_[p], {
+            raw_.view(), surface_.view(), motion_.view(),
+            surfaceHist_[q].view(), history_[q].view(), moments_[q].view(),
+            surfaceHist_[p].view(), history_[p].view(), moments_[p].view(),
+            temporal_.view() });
+
+        // Binding 1 (final) = temporal until the a-trous stage exists.
+        resolveSet_[p] = allocSet(device, pool_, resolveLayout_);
+        writeImages(device, resolveSet_[p], {
+            raw_.view(), temporal_.view(), temporal_.view(), history_[p].view(),
+            giOut.view(), debug_.view() });
+    }
 }
 
-void GiDenoiser::record(VkCommandBuffer cmd, uint64_t /*frameCounter*/, const GiDenoiseSettings& settings)
+// Persistent images: SHADER_READ_ONLY (VulkanRtImage::create()) -> GENERAL,
+// once per create/recreate. Contents are discarded, so history restarts.
+void GiDenoiser::initLayouts(VkCommandBuffer cmd)
 {
-    // rtGI.rgen's storage writes to raw -> compute reads.
-    VkMemoryBarrier rtToCompute{};
-    rtToCompute.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    rtToCompute.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    rtToCompute.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    VulkanRtImage* persistent[] = { &surfaceHist_[0], &surfaceHist_[1], &history_[0], &history_[1],
+                                    &moments_[0], &moments_[1], &temporal_ };
+    for (VulkanRtImage* img : persistent)
+        imageBarrier(cmd, img->image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                     0, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    layoutsReady_ = true;
+    resetPending_ = true;
+}
+
+void GiDenoiser::record(VkCommandBuffer cmd, uint64_t frameCounter, const GiDenoiseSettings& settings)
+{
+    if (!layoutsReady_)
+        initLayouts(cmd);
+
+    // rtGI.rgen's writes (raw/surface/motion) and the previous frame's
+    // denoise writes (history halves) -> this frame's compute reads/writes.
+    VkMemoryBarrier toCompute{};
+    toCompute.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toCompute.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toCompute.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     vkCmdPipelineBarrier(cmd,
-        VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+        VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        0, 1, &rtToCompute, 0, nullptr, 0, nullptr);
+        0, 1, &toCompute, 0, nullptr, 0, nullptr);
+
+    // Debug image: fully rewritten when a debug view is on; otherwise
+    // nothing shows it, so discarding its contents is fine.
+    imageBarrier(cmd, debug_.image(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                 0, VK_ACCESS_SHADER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+
+    const uint32_t p = static_cast<uint32_t>(frameCounter & 1u);
+
+    if (settings.enabled)
+    {
+        const std::array<uint32_t, 4> temporalPush = { resetPending_ ? 1u : 0u, 0u, 0u, 0u };
+        dispatch(cmd, temporalPipe_, temporalSet_[p], temporalPush.data(), sizeof(temporalPush), extent_);
+        computeToCompute(cmd);
+        resetPending_ = false;
+    }
 
     const std::array<uint32_t, 4> resolvePush = {
         static_cast<uint32_t>(settings.view), settings.enabled ? 1u : 0u, 0u, 0u };
-    dispatch(cmd, resolvePipe_, resolveSet_, resolvePush.data(), sizeof(resolvePush), extent_);
+    dispatch(cmd, resolvePipe_, resolveSet_[p], resolvePush.data(), sizeof(resolvePush), extent_);
 
-    resetPending_ = false;
+    imageBarrier(cmd, debug_.image(), VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 }
