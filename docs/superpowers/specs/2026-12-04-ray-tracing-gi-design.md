@@ -142,6 +142,10 @@ with an AS-build → ray-tracing-shader barrier.
 
 ### Phase 27 — Denoising
 
+Superseded by `2026-12-20-rt-gi-denoise-design.md`, which adds per-pixel
+object motion (the grid spins by default, so camera-only reprojection
+is not enough). The original sketch is kept below.
+
 - One sample per pixel is noisy. Add temporal accumulation (reproject with
   the previous frame's view-projection; reset history on disocclusion via a
   depth/normal check) plus an à-trous spatial filter in compute.
