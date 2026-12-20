@@ -106,8 +106,10 @@ Graphics: triangle.frag / triangle_refractive.frag sample giDenoised
           at IBL binding 4 (same contract as giImage today)
 ```
 
-With "Denoise" off, binding 4 points at the raw image (exactly today's
-behaviour) and the denoise pass is skipped.
+With "Denoise" off, the temporal and à-trous passes are skipped, and a
+resolve dispatch copies the raw image into `giImage_` (same values as
+today). So the IBL descriptor set, which both frame slots share, never
+has to be rewritten at runtime. (This was a planning call, 2026-12-20.)
 
 ### Motion
 
