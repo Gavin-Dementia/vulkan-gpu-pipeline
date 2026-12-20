@@ -124,7 +124,8 @@
 - **Ray tracing covers infrastructure (§48, Phase 24), hard shadows
   (§49, Phase 25) and one-bounce diffuse GI (§50, Phase 26)**. Both are
   opt-in ("Shadows: Ray traced", "Indirect diffuse: Ray traced"); the
-  GI is severely noisy until Phase 27's denoiser, bounce albedo ignores textures,
+  GI is denoised by Phase 27's simplified SVGF (§53), which leaves it noisy only
+  while a light slider is dragged. Bounce albedo ignores textures,
   and the optional ground plane occludes in RT but not in the shadow
   map (§50). Known simplifications: every grid instance is traced with
   LOD0's BLAS regardless of its raster LOD, so pixels where raster drew

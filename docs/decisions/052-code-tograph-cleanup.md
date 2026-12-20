@@ -1,6 +1,6 @@
 # §52. Unused-function and module-dependency check with code_tograph (2026-12-09)
 
-> Decision log entry. [index](../TECHNICAL_NOTES.md) · previous: [§51](051-vulkancontext-split.md)
+> Decision log entry. [index](../TECHNICAL_NOTES.md) · previous: [§51](051-vulkancontext-split.md) · next: [§53](053-rt-gi-denoise.md)
 
 Not a bug fix: a list of findings from code_tograph 0.3.3 (libclang over
 `compile_commands.json` of `out/build/x64-Debug`, tree-sitter for the

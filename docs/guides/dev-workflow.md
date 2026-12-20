@@ -150,7 +150,9 @@ Things that break verification runs:
 - **stdout is fully buffered** when redirected to a file or pipe, so a
   force-killed run can leave an empty log even after a successful start.
 - **RT GI shots are not pixel-stable**, even paused (the noise seed
-  follows the frame counter). Judge them by exit code and by eye.
+  follows the frame counter). Judge them by exit code and by eye. Since
+  Phase 27 the denoised Final view is smooth, but it still isn't
+  bit-stable from run to run.
 - The self-test needs no window, so it also works while the machine is
   in use.
 

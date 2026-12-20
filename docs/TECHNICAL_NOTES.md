@@ -67,8 +67,9 @@ Application
                 ├── RayTracingPass   [RayTracing, only with RT and RT Debug,
                 │                     RT shadows or RT GI on] — TLAS
                 │                     rebuild + RT Debug view or RT shadow
-                │                     rays, + one-bounce GI rays
-                │                     (see §48, §49, §50)
+                │                     rays, + one-bounce GI rays and
+                │                     their compute denoise chain
+                │                     (see §48, §49, §50, §53)
                 ├── ShadowPass       [Shadow, own render pass] — depth-only,
                 │                     draws all instances from the light's
                 │                     view (see §22)
@@ -106,7 +107,7 @@ deliberate refactor once `init()` became a god function — see
 
 **Transparency and special materials:** [§43](decisions/043-transparency-gpu-sort.md), [§45](decisions/045-refraction-ior.md), [§46](decisions/046-mixed-materials.md), [§47](decisions/047-projectile-transparent-order.md)
 
-**Ray tracing:** [§48](decisions/048-rt-infrastructure.md), [§49](decisions/049-rt-shadows.md), [§50](decisions/050-rt-diffuse-gi.md)
+**Ray tracing:** [§48](decisions/048-rt-infrastructure.md), [§49](decisions/049-rt-shadows.md), [§50](decisions/050-rt-diffuse-gi.md), [§53](decisions/053-rt-gi-denoise.md)
 
 **Simulation, input and interaction:** [§17](decisions/017-projectile-ubo.md), [§18](decisions/018-mouse-look-camera.md), [§20](decisions/020-grid-collision-scatter.md), [§21](decisions/021-mutual-collision-clipping.md), [§27](decisions/027-click-to-fire-after-ctrl.md), [§30](decisions/030-collision-impulse-hybrid.md), [§37](decisions/037-resize-stall-deltatime-clamp.md), [§38](decisions/038-camera-vertical-controls.md), [§41](decisions/041-swept-projectile-collision.md)
 
@@ -172,3 +173,4 @@ deliberate refactor once `init()` became a god function — see
 | 50 | [One-bounce ray-traced diffuse GI (Phase 26): same primary ray, irradiance-convention output, ground plane](decisions/050-rt-diffuse-gi.md) | Ray tracing |
 | 51 | [Structure analysis: `VulkanContext` is half resource owner, half settings bag (2026-12-05)](decisions/051-vulkancontext-split.md) | Code structure and refactors |
 | 52 | [Unused-function and module-dependency check with code_tograph (2026-12-09)](decisions/052-code-tograph-cleanup.md) | Code structure and refactors |
+| 53 | [RT GI denoising (Phase 27): per-pixel motion from the RT hit, simplified SVGF, resolve pass always on](decisions/053-rt-gi-denoise.md) | Ray tracing |

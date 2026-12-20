@@ -1168,7 +1168,8 @@ full design.
   `RENDERER_DISABLE_RT=1` greys the option out; both RT views on at once.
   0 validation errors throughout. RT pass: ~0.15–0.17 ms.
 - Limitation: hard shadows only (one ray, directional light); soft
-  shadows are deferred to the denoising work (Phase 27).
+  shadows are deferred to the denoising work (Phase 27). Phase 27's
+  denoiser only covers GI, so soft RT shadows are still open.
 - Follow-ups (same phase): smooth-normal light test + Hanika
   shadow-terminator origin offset (removes faceted shadow islands);
   "Show shadow-map fallback (magenta)" debug view; Shadow Bias note.
@@ -1213,23 +1214,64 @@ optional ground plane so the bounce light is visible. See
   RT modes at once, projectile in flight, light below the plane and
   `RENDERER_DISABLE_RT=1` all run with 0 validation errors. RT pass:
   0.218 ms at 1 ray/pixel, 0.482 ms at 4.
-- Limitations: severely noisy (see "Open" below; no denoising until
-  Phase 27); bounce albedo ignores
+- Limitations: severely noisy (denoised since Phase 27, see below);
+  bounce albedo ignores
   textures; the plane occludes in RT but not in the shadow map; blasted
   instances can pass through the plane.
 
 ---
 
+## Phase 27 — RT GI Denoising
+
+**Status: Complete**
+
+Makes "Indirect diffuse: Ray traced" usable. It adds a simplified SVGF:
+temporal accumulation driven by per-pixel object motion, then a
+variance-guided à-trous filter. It is on by default whenever RT GI is
+active. See `docs/TECHNICAL_NOTES.md` §53 for the full design.
+
+- `rtGI.rgen` writes raw GI, a surface image (normal, distance,
+  instance id) and a motion image (previous pixel position and
+  distance). Motion comes from the primary hit's object-space point and
+  last frame's per-instance transforms (`RtMotionData`, RT binding 6,
+  one buffer per frame slot), so spinning and blasted monkeys reproject
+  correctly. There is no G-buffer or velocity buffer.
+- `GiDenoiser` (new, `vulkan/raytracing/`) records compute passes after
+  the trace: temporal (bilinear reprojection, rejected on id, normal or
+  depth mismatch, history cap 32, 7×7 spatial variance while history
+  < 4) → à-trous × 1–5 (5×5 B3 kernel, steps 1–16, depth, normal and
+  luminance edge stops; iteration 0 feeds the next frame's history) →
+  resolve. The resolve always writes `giImage_` with the Phase 26
+  contract, so `pbr.glsl` and the IBL set are unchanged. With Denoise
+  off it copies the raw image.
+- History halves alternate by frame parity, not frame slot. The history
+  resets on resize, on the first GI frame, on light, ground-plane,
+  rays/pixel or Denoise changes, on an R-key formation reset, and on
+  "Reset history".
+- UI ("Lighting", under the Indirect diffuse combo): "Denoise", "Denoise
+  view" (Final / Temporal only / Raw / History length / Variance; the
+  two heatmaps show only in the RT Debug window), "A-trous iterations",
+  "Reset history".
+- Verified:
+  - default settings and RT shadows alone are pixel-identical to the
+    pre-Phase-27 build;
+  - 0 validation lines with resize, all RT modes together, a projectile
+    in flight, and `RENDERER_DISABLE_RT=1`;
+  - Final is grain-free with the red bleeding kept, and shows no trails
+    during a blast at 1 ray/pixel.
+- RT pass time: 0.62–0.66 ms at 1 ray/pixel and 0.88–0.94 ms at 4,
+  against 0.23 / 0.49 ms with Denoise off (the denoiser adds ≈0.4 ms).
+- Limitations:
+  - noisy while you drag a light slider (each change resets history);
+  - bounce albedo still ignores textures;
+  - transparent instances are denoised as opaque;
+  - shimmer over time and settling time were judged on single frames,
+    not measured.
+
+---
+
 ## Open / not yet started
 
-- **RT GI noise is now severe** (reported 2026-12-05, right after Phase
-  26 shipped). With "Indirect diffuse: Ray traced", every lit surface is
-  covered in heavy per-pixel grain that re-randomizes every frame, so
-  the whole frame shimmers. 1 ray/pixel is far worse; even 16 only
-  thins it. This is the expected cost of 1–16 independent samples per
-  frame with no accumulation or filtering, not a bug in the estimator.
-  It makes Phase 27 (temporal accumulation + à-trous filter) the next
-  priority. Write-up: `docs/TECHNICAL_NOTES.md` §50, "Noise".
 - **Shadow-map "fish-scale" artifact up close** (reported 2026-12-04,
   not fixed yet). With the camera against an instance, shadow-map shadow
   edges show rows of rounded steps. The diagnosis: coarse texels (2048²
@@ -1245,7 +1287,7 @@ Phase 23's own entry for the full history.
 
 ### Next direction — ray-traced global illumination
 
-**Status: In progress — Phases 24-26 complete, Phase 27 planned** (design:
+**Status: Phases 24-27 complete; later extensions not designed yet** (design:
 `docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`)
 
 The only indirect light today is Phase 15's IBL. It is sky light only,
@@ -1268,9 +1310,9 @@ behind a toggle for A/B comparison.
   above): replaces the irradiance-cubemap diffuse ambient term; adds a
   toggleable ground plane so bounce light is actually visible (colored
   walls were left out).
-- **Phase 27 — Denoising** (Planned, next — Phase 26's GI noise is
-  already severe, see "Open" above): temporal accumulation + à-trous
-  spatial filter for the 1–16-sample-per-pixel GI.
+- **Phase 27 — Denoising** (Complete — see its own entry above):
+  temporal accumulation with per-pixel object motion + variance-guided
+  à-trous filter (simplified SVGF) for the 1–16-sample-per-pixel GI.
 - **Later extensions** (not designed yet): multi-bounce GI, RT reflections
   replacing the prefiltered-cubemap specular term, a path-traced reference
   mode, per-material hit groups.

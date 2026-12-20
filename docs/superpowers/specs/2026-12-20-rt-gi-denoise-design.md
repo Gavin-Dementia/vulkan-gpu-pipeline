@@ -1,6 +1,7 @@
 # Phase 27 — RT GI Denoising — Design
 
-Status: Approved 2026-12-20. Not started. Expands the "Phase 27 —
+Status: Approved 2026-12-20. Implemented 2026-12-20 (Phase 27,
+`docs/TECHNICAL_NOTES.md` §53). Expands the "Phase 27 —
 Denoising" section of `2026-12-04-ray-tracing-gi-design.md`, and replaces
 its camera-only reprojection with per-pixel object motion (see
 "Constraints").

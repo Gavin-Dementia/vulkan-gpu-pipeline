@@ -1182,7 +1182,33 @@ irradiance cubemap, plus an optional ground plane.
   = 1` tells `pbr.glsl`'s `sceneIrradiance()` to use it where
   `rtDistanceAgrees()` (the shared test `sceneShadow()` also uses), and
   the irradiance cubemap elsewhere. Created only when
-  `maxPushConstantsSize >= 192` (`rt().giAvailable()`). No denoising yet.
+  `maxPushConstantsSize >= 192` (`rt().giAvailable()`). Since Phase 27
+  `rtGI.rgen` writes into `GiDenoiser`'s images, not into the GI image
+  directly; see the next bullet.
+- **RT GI denoiser** (Phase 27, §53, `GiDenoiser` in
+  `vulkan/raytracing/`, owned by `RayTracingResources`, RT only).
+  `rtGI.rgen` writes:
+  - `raw` (RT binding 3);
+  - `surface`: oct normal, t, instance id (binding 7);
+  - `motion`: previous pixel and distance (binding 8). It is computed
+    from the hit's object-space point and last frame's per-instance
+    transforms in `RtMotionData` (binding 6, one HOST_COHERENT buffer
+    per frame slot, filled by `FrameRenderer::updateGiDenoiseInputs()`,
+    which also decides history resets).
+
+  Right after the trace, still inside `recordRayTracingPass()`,
+  `GiDenoiser::record()` runs these compute passes:
+  - `giTemporal.comp`: reprojection, history ≤ 32, moments, variance;
+  - `giAtrous.comp` × 1–5: steps 1–16; iteration 0 also writes this
+    frame's history half;
+  - `giResolve.comp`: writes the GI image (IBL binding 4) with the
+    Phase 26 contract.
+
+  With Denoise off, only the resolve runs (a raw copy). History,
+  moments and the surface copy alternate by `frameCounter_ & 1`, not by
+  frame slot. Every denoise image is a GENERAL storage image at the
+  scene-target size, recreated with it. The GI image's final transition
+  to `SHADER_READ_ONLY` now waits on the COMPUTE stage.
 - **Ground plane** (Phase 26, `GroundPlane`): static quad at y = −11,
   own vertex/index/instance buffers, UBO + descriptor (projectile
   pattern) and BLAS. Drawn in GeometryPass with the opaque `pipeline_`
@@ -1195,7 +1221,11 @@ irradiance cubemap, plus an optional ground plane.
   under "Shadow Bias". Phase 26 adds an "Indirect diffuse" combo (IBL
   irradiance / Ray traced (1 bounce)), with "GI rays/pixel" and "Show GI
   fallback (cyan)" (`lightDirection.w = 2`) while active, and a "Ground
-  plane" checkbox with a "Ground albedo" picker. "RT Debug"
+  plane" checkbox with a "Ground albedo" picker. Phase 27 adds
+  "Denoise", "Denoise view" (Final / Temporal only / Raw / History length
+  / Variance; the two heatmaps go to `GiDenoiser::debugImage()`, shown
+  in the RT Debug window only), "A-trous iterations" and "Reset history"
+  under the GI controls. "RT Debug"
   window (docked with the other debug tabs) — toggle, TLAS instance
   count, and the RT image at the Viewport's aspect ratio. Debug shaders
   (`shaders/rtDebug.*`) color each instance by a hash of the object index
