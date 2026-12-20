@@ -628,8 +628,8 @@ no debounce).
   same finding for the specular prefilter's 5 pipeline instances).
   `sceneRenderPass_` is untouched (format/structure only, no extent).
   Clamps to a 64px floor itself; no-ops if the size already matches.
-- `Camera::getProjectionMatrix(aspectRatio)` — `Camera::ASPECT_RATIO`
-  (a `1280/720` compile-time constant) is gone; every call site
+- `Camera::getProjectionMatrix(aspectRatio)` — the camera's old
+  `ASPECT_RATIO` member (a `1280/720` compile-time constant) is gone; every call site
   (`GPUCullingPass`'s frustum construction, `GeometryPass`'s grid and
   projectile UBOs) recomputes the aspect ratio fresh each frame from
   `sceneColorTarget().extent()`. The screen-space LOD threshold's
