@@ -1,0 +1,27 @@
+#version 460
+
+// Phase 27 - last step of the RT GI denoise chain. Writes giOut, the image
+// the lit fragment shaders sample at IBL binding 4 (rgb = irradiance in
+// irradianceMap's convention, a = this frame's primary hit distance, which
+// pbr.glsl's rtDistanceAgrees() needs). Always runs when RT GI is on, so
+// the IBL descriptor set never has to be rewritten at runtime.
+//
+// Step 1 (this version): a plain copy of the raw GI image.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform readonly  image2D giRaw;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D giOut;
+
+layout(push_constant) uniform Push {
+    uvec4 params;   // x = denoise view, y = denoise enabled
+} pc;
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(giOut))))
+        return;
+
+    imageStore(giOut, p, imageLoad(giRaw, p));
+}

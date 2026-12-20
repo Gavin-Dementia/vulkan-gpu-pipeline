@@ -5,7 +5,8 @@
 void VulkanComputePipeline::create(
     VkDevice device,
     VkDescriptorSetLayout descriptorLayout,
-    const std::string& shaderPath)
+    const std::string& shaderPath,
+    uint32_t pushConstantSize)
 {
     VkShaderModule computeModule =
         ShaderLoader::load(device, shaderPath);
@@ -20,6 +21,13 @@ void VulkanComputePipeline::create(
     layoutInfo.sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layoutInfo.setLayoutCount = 1;
     layoutInfo.pSetLayouts    = &descriptorLayout;
+
+    VkPushConstantRange push{ VK_SHADER_STAGE_COMPUTE_BIT, 0, pushConstantSize };
+    if (pushConstantSize > 0)
+    {
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges    = &push;
+    }
 
     if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &layout_) != VK_SUCCESS)
         throw std::runtime_error("Failed to create compute pipeline layout");
@@ -40,5 +48,7 @@ void VulkanComputePipeline::destroy(VkDevice device)
 {
     vkDestroyPipeline(device, pipeline_, nullptr);
     vkDestroyPipelineLayout(device, layout_, nullptr);
+    pipeline_ = VK_NULL_HANDLE;
+    layout_   = VK_NULL_HANDLE;
 }
 

@@ -59,6 +59,9 @@ private:
     FrameStats stats_;
 
 private:
+    // Phase 27 - the "Lighting" window's denoise controls, as GiDenoiser takes them.
+    GiDenoiseSettings denoiseSettings() const;
+
     void createSyncObjects();
     void createCommandBuffers();
     void createQueryPools();

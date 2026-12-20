@@ -18,8 +18,10 @@ class VulkanRtImage
 public:
     static constexpr VkFormat kFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
+    // Phase 27 - format is a parameter so the denoiser can use RGBA32F for
+    // its surface/motion images (a base storage format, like RGBA16F).
     void create(const VulkanDevice& device, VkCommandPool pool, VkQueue queue,
-                uint32_t width, uint32_t height);
+                uint32_t width, uint32_t height, VkFormat format = kFormat);
     void destroy(VkDevice device);
 
     VkImage     image()   const { return image_; }

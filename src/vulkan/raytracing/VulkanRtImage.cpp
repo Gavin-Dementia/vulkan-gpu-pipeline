@@ -18,7 +18,7 @@ uint32_t findMemoryType(VkPhysicalDevice physical, uint32_t typeBits, VkMemoryPr
 }
 
 void VulkanRtImage::create(const VulkanDevice& device, VkCommandPool pool, VkQueue queue,
-                           uint32_t width, uint32_t height)
+                           uint32_t width, uint32_t height, VkFormat format)
 {
     VkDevice dev = device.get();
     extent_ = { width, height };
@@ -26,7 +26,7 @@ void VulkanRtImage::create(const VulkanDevice& device, VkCommandPool pool, VkQue
     VkImageCreateInfo info{};
     info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     info.imageType     = VK_IMAGE_TYPE_2D;
-    info.format        = kFormat;
+    info.format        = format;
     info.extent        = { width, height, 1 };
     info.mipLevels     = 1;
     info.arrayLayers   = 1;
@@ -56,7 +56,7 @@ void VulkanRtImage::create(const VulkanDevice& device, VkCommandPool pool, VkQue
     viewInfo.sType            = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image            = image_;
     viewInfo.viewType         = VK_IMAGE_VIEW_TYPE_2D;
-    viewInfo.format           = kFormat;
+    viewInfo.format           = format;
     viewInfo.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     if (vkCreateImageView(dev, &viewInfo, nullptr, &view_) != VK_SUCCESS)
         throw std::runtime_error("VulkanRtImage: failed to create view");

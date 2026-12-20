@@ -79,6 +79,7 @@ set(SHADER_SRC
     ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/rtShadowOcclusion.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/rtGI.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/giResolve.comp
     ${CMAKE_SOURCE_DIR}/shaders/rtShadow.rchit
 )
 
@@ -233,6 +234,7 @@ set(VULKAN_CONTEXT_SRC
 set(VULKAN_RAYTRACING_SRC
     src/vulkan/raytracing/VulkanAccelerationStructure.cpp
     src/vulkan/raytracing/VulkanRtImage.cpp
+    src/vulkan/raytracing/GiDenoiser.cpp
     src/vulkan/raytracing/RayTracingDescriptor.cpp
     src/vulkan/raytracing/VulkanRayTracingPipeline.cpp
 )

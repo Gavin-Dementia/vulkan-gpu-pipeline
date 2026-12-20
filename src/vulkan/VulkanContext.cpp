@@ -532,7 +532,7 @@ void VulkanContext::initSceneData()
         // instance count varies between 343 and 345. TLAS, geometry
         // table, RT descriptor sets and the debug/shadow/GI pipelines -
         // see RayTracingResources::create().
-        rt_.create(device_, OBJECT_COUNT + 2, geometry,
+        rt_.create(device_, commandPool_.get(), device_.getGraphicsQueue(), OBJECT_COUNT + 2, geometry,
                    ibl_.environmentCubemap().cubeView(), ibl_.environmentCubemap().sampler(),
                    ibl_.irradianceCubemap().cubeView(), ibl_.irradianceCubemap().sampler());
     }

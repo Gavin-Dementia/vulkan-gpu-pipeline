@@ -881,6 +881,12 @@ void FrameRenderer::recordComputePass(VkCommandBuffer cmd)
     );
 }
 
+// Phase 27 - the denoise controls as GiDenoiser takes them.
+GiDenoiseSettings FrameRenderer::denoiseSettings() const
+{
+    return GiDenoiseSettings{};
+}
+
 // ===== Ray tracing (Phase 24): outside any render pass. Rebuilds this
 // frame slot's TLAS from the CPU simulation state, then traces into the
 // RT output image. Skipped entirely (zero commands) unless RT is
@@ -921,7 +927,9 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
     std::array<VkImage, 2> targets{};
     uint32_t imgCount = 0;
     if (writesRtImage) targets[imgCount++] = context->rt().image().image();
-    if (gi)            targets[imgCount++] = context->rt().giImage().image();
+    // Phase 27 - rtGI.rgen writes the denoiser's raw image; giImage() is
+    // written afterwards by the denoise chain (see below).
+    if (gi)            targets[imgCount++] = context->rt().denoiser().raw().image();
 
     std::array<VkImageMemoryBarrier, 2> imgs{};
     for (uint32_t i = 0; i < imgCount; i++)
@@ -937,15 +945,53 @@ void FrameRenderer::recordRayTracingPass(VkCommandBuffer cmd)
         img.srcAccessMask       = 0;
         img.dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
     }
+    // Phase 27 - COMPUTE in the source scope too: the previous frame's
+    // denoise chain read the raw GI image (WAR).
     vkCmdPipelineBarrier(cmd,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
         0, 0, nullptr, 0, nullptr, imgCount, imgs.data());
 
     graph->executeRayTracing(cmd);
 
+    // Phase 27 - denoise chain (compute): raw (left in GENERAL, rewritten
+    // from UNDEFINED next frame) -> giImage(). giImage() goes UNDEFINED ->
+    // GENERAL first: the resolve pass overwrites every pixel. The source
+    // scope covers the previous frame's fragment-shader / ImGui reads.
+    if (gi)
+    {
+        VkImageMemoryBarrier out{};
+        out.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        out.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        out.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        out.image               = context->rt().giImage().image();
+        out.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        out.oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;
+        out.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
+        out.srcAccessMask       = 0;
+        out.dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &out);
+
+        context->rt().denoiser().record(cmd, frameCounter_, denoiseSettings());
+
+        out.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
+        out.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        out.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        out.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &out);
+    }
+
     // GENERAL -> SHADER_READ_ONLY for the "RT Debug" ImGui window and the
-    // lit fragment shaders.
+    // lit fragment shaders. Phase 27 - only the RT image now: the raw GI
+    // image stays GENERAL (it is only ever read by the denoise chain).
+    if (gi)
+        imgCount--;   // raw GI image is always the last entry
     for (uint32_t i = 0; i < imgCount; i++)
     {
         imgs[i].oldLayout     = VK_IMAGE_LAYOUT_GENERAL;

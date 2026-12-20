@@ -29,6 +29,9 @@ void RayTracingResources::recreateImages(const VulkanDevice& device, VkCommandPo
     image_.create(device, pool, queue, width, height);
     giImage_.destroy(device.get());
     giImage_.create(device, pool, queue, width, height);
+    // Phase 27 - the denoiser follows the GI image's size (RT only).
+    if (ready_)
+        denoiser_.recreate(device, pool, queue, width, height, giImage_);
 }
 
 void RayTracingResources::buildBlas(int lod, const VulkanDevice& device, VkCommandPool pool, VkQueue queue,
@@ -38,7 +41,8 @@ void RayTracingResources::buildBlas(int lod, const VulkanDevice& device, VkComma
     blas_[lod].build(device, pool, queue, vertexAddress, vertexCount, indexAddress, indexCount);
 }
 
-void RayTracingResources::create(const VulkanDevice& device, uint32_t maxInstances,
+void RayTracingResources::create(const VulkanDevice& device, VkCommandPool pool, VkQueue queue,
+                                 uint32_t maxInstances,
                                  const std::array<RtGeometryEntry, kRtGeometryEntries>& geometry,
                                  VkImageView envView, VkSampler envSampler,
                                  VkImageView irrView, VkSampler irrSampler)
@@ -49,6 +53,9 @@ void RayTracingResources::create(const VulkanDevice& device, uint32_t maxInstanc
                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     geometryTable_.upload(device.get(), geometry.data(), sizeof(geometry));
+
+    // Phase 27 - before writeDescriptors(): binding 3 is its raw image.
+    denoiser_.create(device, pool, queue, giImage_.extent().width, giImage_.extent().height, giImage_);
 
     descriptor_.create(device.get());
     writeDescriptors(device.get(), envView, envSampler, irrView, irrSampler);
@@ -110,7 +117,7 @@ void RayTracingResources::writeDescriptors(VkDevice device,
     res.rtView        = image_.view();
     res.geometryTable = geometryTable_.get();
     res.geometrySize  = kRtGeometryEntries * sizeof(RtGeometryEntry);
-    res.giView        = giImage_.view();
+    res.giView        = denoiser_.raw().view();   // Phase 27: raygen writes the raw image
     res.envView       = envView;
     res.envSampler    = envSampler;
     res.irrView       = irrView;
@@ -127,6 +134,7 @@ void RayTracingResources::writeDescriptors(VkDevice device,
 // it was when cleanup() called them directly.
 void RayTracingResources::destroy(const VulkanDevice& device)
 {
+    denoiser_.destroy(device.get());
     giPipeline_.destroy(device);
     giPipelineReady_ = false;
     shadowPipeline_.destroy(device);

@@ -12,7 +12,8 @@ public:
     void create(
         VkDevice device,
         VkDescriptorSetLayout descriptorLayout,
-        const std::string& shaderPath = "shaders/compiled/culling.comp.spv"
+        const std::string& shaderPath = "shaders/compiled/culling.comp.spv",
+        uint32_t pushConstantSize = 0   // Phase 27: >0 adds one compute-stage range at offset 0
     );
     void destroy(VkDevice device);
 

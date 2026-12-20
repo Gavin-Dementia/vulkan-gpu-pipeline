@@ -8,6 +8,7 @@
 #include "vulkan/raytracing/VulkanRtImage.h"
 #include "vulkan/raytracing/RayTracingDescriptor.h"
 #include "vulkan/raytracing/VulkanRayTracingPipeline.h"
+#include "vulkan/raytracing/GiDenoiser.h"
 
 // Ray tracing resources (VulkanContext split step 4 - see
 // docs/TECHNICAL_NOTES.md section 51), owned by VulkanContext
@@ -43,7 +44,9 @@ public:
     // shadow/GI pipelines (shadow and GI only if the push-constant limit
     // allows), then ready() = true. env/irr are the IBL environment and
     // irradiance cubemaps the RT shaders sample.
-    void create(const VulkanDevice& device, uint32_t maxInstances,
+    // Phase 27 - pool/queue create the denoiser's images (GiDenoiser).
+    void create(const VulkanDevice& device, VkCommandPool pool, VkQueue queue,
+                uint32_t maxInstances,
                 const std::array<RtGeometryEntry, kRtGeometryEntries>& geometry,
                 VkImageView envView, VkSampler envSampler,
                 VkImageView irrView, VkSampler irrSampler);
@@ -80,6 +83,9 @@ public:
     // RT (IBL set binding 4).
     VulkanRtImage&            giImage()        { return giImage_; }
     VulkanRayTracingPipeline& giPipeline()     { return giPipeline_; }
+    // Phase 27 - owns the raw GI image (RT binding 3) and the compute chain
+    // that writes giImage(). Exists only when ready().
+    GiDenoiser&               denoiser()       { return denoiser_; }
 
 private:
     // Phase 24 - one BLAS per LOD mesh (built once), one per-frame-slot
@@ -92,6 +98,7 @@ private:
     VulkanRayTracingPipeline  shadowPipeline_;   // Phase 25
     VulkanRtImage             giImage_;          // Phase 26, sized to the scene color target
     VulkanRayTracingPipeline  giPipeline_;       // Phase 26
+    GiDenoiser                denoiser_;         // Phase 27, RT only
     bool                      giPipelineReady_ = false;
     bool                      shadowPipelineReady_ = false;
     // Phase 25 - RtGeometryEntry[kRtGeometryEntries] (LOD + ground plane
