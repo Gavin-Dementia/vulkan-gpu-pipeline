@@ -266,6 +266,17 @@ add_executable(app
 
 add_dependencies(app Shaders)
 
+# app.exe goes straight into bin/, next to assets/ and shaders/, so it finds
+# them when started from its own folder. The generator expression stops
+# multi-config generators (Visual Studio) from appending a Debug/ or
+# Release/ subfolder; those configs therefore overwrite each other's exe
+# (docs/TECHNICAL_NOTES.md section 54). Set on the target only: the global
+# variable is also used at configure time for the shader and asset paths.
+set_target_properties(app PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_RUNTIME_OUTPUT_DIRECTORY}>"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+)
+
 add_custom_command(TARGET app POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/assets

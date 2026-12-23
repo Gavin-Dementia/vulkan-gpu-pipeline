@@ -65,9 +65,9 @@ What happens during build:
 - GLFW is compiled from source (submodule)
 - Shaders in `shaders/` are compiled to SPIR-V via `glslc` and placed in `build/bin/shaders/compiled/`
 - Assets in `assets/` are copied to `build/bin/assets/`
-- Executable is placed at `build/bin/app.exe` (MSVC's multi-config generator
-  actually places it at `build/bin/Debug/app.exe`; a Visual Studio + CMake-presets
-  workflow may instead output to `out/build/<preset>/bin/app.exe`)
+- Executable is placed at `build/bin/app.exe`, for every configuration (Debug and
+  Release overwrite each other). Visual Studio's "Open Folder" workflow outputs to
+  `out/build/<preset>/bin/app.exe` instead
 
 To rebuild shaders after editing `.vert` or `.frag` files, re-run `cmake --build build`.
 
@@ -174,10 +174,9 @@ No external package manager (vcpkg, conan) required.
 - `add_executable(app ...)` has no `WIN32` flag, so the app builds as a console-subsystem program with a plain `main()`; don't add `WIN32` (it would need a `WinMain`)
 
 **Assets not found at runtime / crashes with `[Texture] stbi error: can't fopen` then `abort()`**
-- The POST_BUILD step copies `assets/`/`shaders/compiled/` to `build/bin/assets/`
-  and `build/bin/shaders/`, **not** `build/bin/Debug/` — but the executable
-  itself is at `build/bin/Debug/app.exe` (see §4). Launch it with `build/bin`
-  as the working directory, not from inside the `Debug/` subfolder, or the
+- The build puts `app.exe`, `assets/` and `shaders/` together in
+  `build/bin/` (see §4). The app looks them up relative to its working
+  directory, so launch it from `build/bin` (double-clicking does that), or the
   relative asset/shader paths won't resolve (see the bugs table in
   `docs/decisions/bugs.md` for what this looks like when it goes uncaught).
 - If assets are still missing after that, manually copy or re-run `cmake --build build`

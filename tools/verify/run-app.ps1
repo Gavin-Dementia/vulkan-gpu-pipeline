@@ -56,8 +56,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
-if ($Exe -eq "") { $Exe = Join-Path $repo "build\bin\Debug\app.exe" }
-$workDir = Join-Path $repo "build\bin"   # assets/shaders live here, not in Debug\ (docs/guides/setup.md)
+if ($Exe -eq "") { $Exe = Join-Path $repo "build\bin\app.exe" }
+$workDir = Join-Path $repo "build\bin"   # assets/shaders live here, next to app.exe (docs/guides/setup.md)
 if (-not (Test-Path $Exe)) { Write-Error "app not found: $Exe (build first)"; exit 2 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 

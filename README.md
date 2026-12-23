@@ -200,12 +200,12 @@ cmake -S . -B build
 cmake --build build
 ```
 
-Executable: `build/bin/app.exe` (MSVC's multi-config generator actually places it at `build/bin/Debug/app.exe`; a Visual Studio + CMake-presets workflow may instead output to `out/build/<preset>/bin/app.exe`)
+Executable: `build/bin/app.exe`, for every configuration (Debug and Release overwrite each other). Visual Studio's "Open Folder" workflow outputs to `out/build/<preset>/bin/app.exe` instead.
 
 Shaders are compiled automatically via `glslc` during the build step.
-Assets are copied to `build/bin/assets/` automatically — run the executable
-with `build/bin` as the working directory (not `build/bin/Debug`), since
-that's where the relative `assets/`/`shaders/` paths resolve from.
+Assets are copied to `build/bin/assets/` automatically. The relative
+`assets/`/`shaders/` paths resolve from the working directory, so run the
+executable from its own folder, `build/bin` (double-clicking it does that).
 
 ---
 

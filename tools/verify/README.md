@@ -7,7 +7,7 @@ verification (`docs/TECHNICAL_NOTES.md` §49).
 
 | Script | What it does |
 |---|---|
-| `run-app.ps1` | Launches `build/bin/Debug/app.exe` from `build/bin`, runs a `;`-separated step list (screenshots, resize, clicks, Shift+clicks for ImGui, key holds, fire), closes the app cleanly and counts validation-layer lines in its stdout. Exit 0 = clean, 1 = validation lines, 2 = crash / no window. |
+| `run-app.ps1` | Launches `build/bin/app.exe` from `build/bin`, runs a `;`-separated step list (screenshots, resize, clicks, Shift+clicks for ImGui, key holds, fire), closes the app cleanly and counts validation-layer lines in its stdout. Exit 0 = clean, 1 = validation lines, 2 = crash / no window. |
 | `diff-shots.py` | Pixel-compares two screenshots (optionally just the Viewport panel). Exit 0 = identical, 1 = different; `--out` writes an amplified diff image. Needs Pillow. |
 
 Full step syntax and examples are in the header of `run-app.ps1`.
@@ -41,7 +41,7 @@ exits. No window interaction is needed, so it also works while the
 machine is in use.
 ```powershell
 $env:RENDERER_SIM_SELFTEST = '1'; Push-Location build\bin
-.\Debug\app.exe *> $env:TEMP\v\selftest.log; Pop-Location; Remove-Item Env:RENDERER_SIM_SELFTEST
+.\app.exe *> $env:TEMP\v\selftest.log; Pop-Location; Remove-Item Env:RENDERER_SIM_SELFTEST
 Select-String -Path $env:TEMP\v\selftest.log -Pattern '\[SimSelfTest\]'
 # [SimSelfTest] steps=240 hit=1 checksum=0x...
 ```

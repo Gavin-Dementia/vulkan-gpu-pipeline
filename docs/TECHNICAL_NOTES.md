@@ -26,7 +26,7 @@ alternative was rejected, and what broke along the way.
 
 | Part | File |
 |---|---|
-| Decisions §1-§52 | [`decisions/NNN-*.md`](decisions/), listed below by topic and by number |
+| Decisions §1-§54 | [`decisions/NNN-*.md`](decisions/), listed below by topic and by number |
 | Bugs encountered (and what they taught) | [`decisions/bugs.md`](decisions/bugs.md) |
 | Open items / known simplifications | [`planning/open-items.md`](planning/open-items.md) |
 | Glossary | [`architecture/glossary.md`](architecture/glossary.md) |
@@ -113,7 +113,7 @@ deliberate refactor once `init()` became a god function — see
 
 **UI, viewport and resize:** [§14](decisions/014-imgui-descriptor-pool.md), [§24](decisions/024-dockable-viewport.md), [§36](decisions/036-live-resize-viewport.md), [§39](decisions/039-live-resize-swapchain.md)
 
-**Code structure and refactors:** [§12](decisions/012-refactor-split-init.md), [§51](decisions/051-vulkancontext-split.md), [§52](decisions/052-code-tograph-cleanup.md)
+**Code structure and refactors:** [§12](decisions/012-refactor-split-init.md), [§51](decisions/051-vulkancontext-split.md), [§52](decisions/052-code-tograph-cleanup.md), [§54](decisions/054-exe-output-dir.md)
 
 ---
 
@@ -174,3 +174,4 @@ deliberate refactor once `init()` became a god function — see
 | 51 | [Structure analysis: `VulkanContext` is half resource owner, half settings bag (2026-12-05)](decisions/051-vulkancontext-split.md) | Code structure and refactors |
 | 52 | [Unused-function and module-dependency check with code_tograph (2026-12-09)](decisions/052-code-tograph-cleanup.md) | Code structure and refactors |
 | 53 | [RT GI denoising (Phase 27): per-pixel motion from the RT hit, simplified SVGF, resolve pass always on](decisions/053-rt-gi-denoise.md) | Ray tracing |
+| 54 | [Executable output: `app.exe` directly in `build/bin/`, one per build tree (2026-12-23)](decisions/054-exe-output-dir.md) | Code structure and refactors |

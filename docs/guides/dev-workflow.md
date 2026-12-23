@@ -4,7 +4,7 @@ How to work on this repo: building, verifying, editing safely, committing,
 keeping the docs current, and which code-analysis tool answers which
 question. `CLAUDE.md` links here; this file holds the details.
 
-Last checked against the repo: 2026-12-09.
+Last checked against the repo: 2026-12-23.
 
 ---
 
@@ -88,10 +88,15 @@ There are two build trees, and they can differ:
 
 | Tree | Generator | Who uses it | Exe |
 |---|---|---|---|
-| `build/` | Visual Studio (multi-config) | command-line / assistant builds, `tools/verify` | `build/bin/Debug/app.exe` |
+| `build/` | Visual Studio (multi-config) | command-line / assistant builds, `tools/verify` | `build/bin/app.exe` |
 | `out/build/x64-Debug/` | Ninja (VS "Open Folder") | the user in Visual Studio; code_tograph reads its `compile_commands.json` | `out/build/x64-Debug/bin/app.exe` |
 
 - Command-line build: `cmake --build build --config Debug`.
+- `app.exe` sits next to `assets/` and `shaders/` in both trees. In `build/`,
+  Debug and Release write to the same `app.exe`, so the last build wins
+  (`TECHNICAL_NOTES.md` §54).
+- The asset copy only adds and overwrites. After removing or renaming a file
+  in `assets/`, delete the old copy from each tree's `bin/assets/` by hand.
 - **A visual report from the running app may come from a stale exe.**
   Check which exe is running (`Get-Process app | Select Path`) and its
   timestamp against the latest commit before diagnosing.

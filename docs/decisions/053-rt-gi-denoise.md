@@ -1,6 +1,6 @@
 # §53. RT GI denoising (Phase 27): per-pixel motion from the RT hit, simplified SVGF, resolve pass always on
 
-> Decision log entry. [index](../TECHNICAL_NOTES.md) · previous: [§52](052-code-tograph-cleanup.md)
+> Decision log entry. [index](../TECHNICAL_NOTES.md) · previous: [§52](052-code-tograph-cleanup.md) · next: [§54](054-exe-output-dir.md)
 
 Phase 26's one-bounce RT GI (§50) was severely noisy: 1–16 independent
 samples per pixel, re-randomized every frame. Phase 27 adds a denoiser,
