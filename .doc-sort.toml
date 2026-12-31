@@ -1,1 +1,11 @@
-map = "docs/architecture/overview.md"
+rules     = ["CLAUDE.md", "docs/guides/"]
+current   = ["README.md", "docs/README.md", "docs/architecture/", "tools/verify/README.md"]
+decisions = ["docs/TECHNICAL_NOTES.md", "docs/decisions/", "docs/superpowers/", "docs/planning/roadmap.md"]
+todo      = ["docs/planning/open-items.md"]
+
+max_lines     = 350
+ignore        = ["docs/superpowers/plans/"]
+allow_missing = ["build/bin/", "out/build/", "docs/superpowers/plans/"]
+
+map         = "docs/architecture/overview.md"
+many_topics = ["src/vulkan/frame/FrameRenderer.cpp", "vulkan/VulkanContext.*"]

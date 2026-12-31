@@ -10,11 +10,9 @@ details live in the docs linked below.
   commit, and keep the docs current. Read it before building, verifying
   or committing.
 - **`docs/architecture/overview.md`**: before changing source files or
-  shaders, run `/doc-sort where <paths>` and read the sections it prints.
+  shaders, run `/doc-sort where <paths>` and read the sections it prints
+  (without the plugin: find the files in its topic map).
   Read the whole file only for a change to the overall structure.
-  `FrameRenderer.cpp` and `VulkanContext.cpp` mix many topics: when you
-  change them, also look up the topic by name, e.g.
-  `/doc-sort where "Shadow mapping"`.
 
 ## Rules
 
