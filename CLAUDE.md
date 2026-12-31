@@ -9,9 +9,12 @@ details live in the docs linked below.
 - **`docs/guides/dev-workflow.md`**: how to build, verify, edit safely,
   commit, and keep the docs current. Read it before building, verifying
   or committing.
-- **`docs/architecture/overview.md`**: read it before any non-trivial
-  rendering-pipeline change, then the details its topic map gives for the
-  files you will change.
+- **`docs/architecture/overview.md`**: before changing source files or
+  shaders, run `/doc-sort where <paths>` and read the sections it prints.
+  Read the whole file only for a change to the overall structure.
+  `FrameRenderer.cpp` and `VulkanContext.cpp` mix many topics: when you
+  change them, also look up the topic by name, e.g.
+  `/doc-sort where "Shadow mapping"`.
 
 ## Rules
 

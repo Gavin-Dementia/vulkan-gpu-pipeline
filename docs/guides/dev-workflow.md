@@ -41,6 +41,11 @@ work of its own.
   carry no phase number. Source comments cite `overview.md` and the topic
   name, not a detail page. When a topic moves to its own page, the rules
   that break rendering if ignored stay in `overview.md`.
+- **Before changing a source file or shader**, run `/doc-sort where <path>`
+  (several paths at once is fine) and read the sections it prints. It looks
+  the path up in the topic map; `.doc-sort.toml` names the map. Without the
+  plugin, use the table directly. After adding, moving or renaming a module,
+  run the doc-sort check with `--unlisted` and give new files a topic.
 - **Naming:** lowercase-hyphenated file names (`dev-workflow.md`,
   `open-items.md`). Exceptions: `README.md`, `CLAUDE.md`, and
   `TECHNICAL_NOTES.md`, whose name and location are pinned by the

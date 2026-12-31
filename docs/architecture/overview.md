@@ -26,7 +26,7 @@ path, so a topic can move by changing only its row here.
 | Mesh loading | `include/vulkan/resource/ObjLoader.h` | [ObjLoader](#objloader) |
 | Frame rendering | `include/vulkan/frame/`, `src/vulkan/frame/`, `include/ui/ImGuiLayer.h` | [FrameRenderer](#framerenderer), [FrameGraph](#framegraph) |
 | Lighting | `include/vulkan/lighting/SceneData.h`, `include/vulkan/texture/Material.h`, `shaders/common/pbr.glsl`, `shaders/triangle.frag`, `include/vulkan/texture/VulkanTexture.h`, `include/vulkan/descriptor/VulkanDescriptor.h`, `shaders/triangle.vert` | [Lighting](#lighting), [Master texture toggle](#master-texture-toggle) |
-| Image-Based Lighting | `include/vulkan/context/IblResources.h`, `include/vulkan/descriptor/IBLDescriptor.h`, `include/vulkan/texture/VulkanCubemap.h`, `include/vulkan/texture/VulkanBRDFLut.h`, `shaders/envCapture.frag`, `shaders/irradianceConvolve.frag`, `shaders/prefilterEnv.frag`, `shaders/brdfLUT.frag`, `shaders/skybox.frag`, `include/vulkan/pipeline/VulkanEnvCapturePipeline.h`, `include/vulkan/pipeline/VulkanIrradiancePipeline.h`, `include/vulkan/pipeline/VulkanPrefilterPipeline.h`, `include/vulkan/pipeline/VulkanBRDFLutPipeline.h`, `include/vulkan/pipeline/VulkanSkyboxPipeline.h`, `include/vulkan/descriptor/CubeSamplerDescriptor.h`, `shaders/fullscreenTriangle.vert` | [Image-Based Lighting](#image-based-lighting) |
+| Image-Based Lighting | `include/vulkan/context/IblResources.h`, `include/vulkan/descriptor/IBLDescriptor.h`, `include/vulkan/texture/VulkanCubemap.h`, `include/vulkan/texture/VulkanBRDFLut.h`, `shaders/envCapture.frag`, `shaders/irradianceConvolve.frag`, `shaders/prefilterEnv.frag`, `shaders/brdfLUT.frag`, `shaders/skybox.frag`, `include/vulkan/pipeline/VulkanEnvCapturePipeline.h`, `include/vulkan/pipeline/VulkanIrradiancePipeline.h`, `include/vulkan/pipeline/VulkanPrefilterPipeline.h`, `include/vulkan/pipeline/VulkanBRDFLutPipeline.h`, `include/vulkan/pipeline/VulkanSkyboxPipeline.h`, `include/vulkan/pipeline/VulkanPipeline.h`, `include/vulkan/descriptor/CubeSamplerDescriptor.h`, `shaders/fullscreenTriangle.vert` | [Image-Based Lighting](#image-based-lighting) |
 | Shadow mapping | `include/vulkan/context/ShadowResources.h`, `include/vulkan/renderpass/VulkanShadowMap.h`, `include/vulkan/pipeline/VulkanShadowPipeline.h`, `shaders/shadow.vert`, `shaders/triangle.vert` | [Shadow mapping](#shadow-mapping), [Light-frustum culling for the shadow pass](#light-frustum-culling-for-the-shadow-pass) |
 | Culling and LOD | `include/vulkan/context/CullingResources.h`, `include/vulkan/culling/Frustum.h`, `include/vulkan/descriptor/ComputeDescriptor.h`, `shaders/culling.comp`, `shaders/cullingCoarse.comp`, `include/vulkan/pipeline/VulkanComputePipeline.h`, `include/vulkan/buffer/IndirectDrawBuffer.h`, `include/vulkan/instance/InstanceData.h` | [Compute culling + LOD selection pipeline](#compute-culling--lod-selection-pipeline), [Hierarchical / two-stage GPU culling](#hierarchical--two-stage-gpu-culling), [Tunable LOD thresholds](#tunable-lod-thresholds) |
 | Transparency | `shaders/sortInstances.comp`, `shaders/triangle_refractive.frag`, `include/vulkan/pipeline/VulkanPipeline.h` | [Transparency: alpha blending + GPU sort](#transparency-alpha-blending--gpu-sort), [Transparency shading model completion](#transparency-shading-model-completion) |
@@ -369,8 +369,9 @@ those flat values:
   bug writeup).
 - LOD0 loads a new asset, `assets/suzanne_pbr.obj` — a UV/normal-mapped
   re-export of the same base Suzanne mesh, since the original had zero
-  UV data. LOD1/LOD2 are unchanged (still UV-less, sample a constant
-  texel) — a known, explicitly accepted gap, not a regression.
+  UV data. Since Phase 23, LOD1/LOD2 have UVs too:
+  `assets/suzanne_lod1_uv.obj` and `assets/suzanne_lod2_uv.obj`, decimated
+  from that mesh in Blender.
 - **Phase 20** (`TECHNICAL_NOTES.md` §42): the 4 texture files themselves
   went from self-generated flat/gradient placeholders to a real CC0
   material (ambientCG's `Bricks097`, see README's Asset Credits) —
