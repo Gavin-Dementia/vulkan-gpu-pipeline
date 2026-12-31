@@ -20,7 +20,7 @@ public:
         VkBuffer shadowVisibleInstanceBuffer,
         VkBuffer shadowIndirectDrawBuffer,
         VkBuffer lightFrustumBuffer,
-        // Hierarchical culling (coarse pass) - see docs/architecture/overview.md.
+        // Hierarchical culling (coarse pass) - see docs/architecture/overview.md, "Culling and LOD".
         VkBuffer clusterBuffer,
         VkBuffer clusterVisibleCameraBuffer,
         VkBuffer clusterVisibleLightBuffer,

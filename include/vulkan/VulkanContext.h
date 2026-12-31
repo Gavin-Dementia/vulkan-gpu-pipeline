@@ -54,7 +54,7 @@ public:
                                 GRID_SIZE * GRID_SIZE * GRID_SIZE;  // 343
 
     // Hierarchical / two-stage GPU culling (coarse cluster pass + the
-    // existing fine per-object pass) - see docs/architecture/overview.md. Groups the
+    // existing fine per-object pass) - see docs/architecture/overview.md, "Culling and LOD". Groups the
     // grid into CLUSTER_DIM^3-cell clusters; CLUSTER_DIM=2 on a 7-wide
     // grid gives 4 clusters/axis (uneven membership at the edges, fine -
     // the coarse pass never needs uniform cluster size).
@@ -131,7 +131,7 @@ public:
     // panel - GeometryPass/LightingPass/PostProcess (PassStage::Graphics)
     // now render here instead of directly to the swapchain; the swapchain's
     // own renderPass_/framebuffer_ host only the UI-stage pass. See
-    // docs/architecture/overview.md's "Dockable viewport" module notes.
+    // docs/architecture/overview.md, "Viewport and swapchain".
     VulkanSceneColorTarget& sceneColorTarget()   { return sceneColorTarget_; }
     VulkanRenderPass&       sceneRenderPass()    { return sceneRenderPass_; }
     VulkanFramebuffer&      sceneFramebuffer()   { return sceneFramebuffer_; }
@@ -188,9 +188,9 @@ public:
     void resizeSwapchain();
 
     // Directional light's orthographic view-projection matrix, framed
-    // around a fixed scene-radius constant covering the 7x7x7 grid's
-    // footprint plus scatter margin - single source of truth, same
-    // discipline as Camera::getProjectionMatrix() (see docs/architecture/overview.md).
+    // around a scene radius that grows with the live instance positions
+    // (24.0 at rest, TECHNICAL_NOTES.md section 29) - single source of truth, same
+    // discipline as Camera::getProjectionMatrix() (see docs/architecture/overview.md, "Shadow mapping").
     glm::mat4 lightViewProj() const;
 
     // User-tunable render settings (light, shadow bias, LOD thresholds,

@@ -52,8 +52,8 @@ public:
     VulkanBuffer&          frustumBuffer()     { return frustumBuffer_; }
     ComputeDescriptor&     computeDescriptor() { return computeDescriptor_; }
     VulkanComputePipeline& computePipeline()   { return computePipeline_; }
-    // Coarse cluster-culling pass - see "Hierarchical / multi-pass GPU
-    // culling" in docs/architecture/overview.md. Shares computeDescriptor_'s set/layout
+    // Coarse cluster-culling pass - see "Culling and LOD"
+    // in docs/architecture/overview.md. Shares computeDescriptor_'s set/layout
     // with computePipeline_ (the fine pass) - both dispatches happen back
     // to back inside GPUCullingPass in FrameRenderer.cpp.
     VulkanComputePipeline& computePipelineCoarse() { return computePipelineCoarse_; }

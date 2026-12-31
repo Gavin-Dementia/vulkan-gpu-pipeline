@@ -1238,7 +1238,7 @@ void FrameRenderer::recordScenePass(VkCommandBuffer cmd)
     // Barrier: the scene pass's color write must finish (and become
     // visible) before ImGui's fragment shader samples it in the Viewport
     // window below - same shape as the shadow barrier above, generalized
-    // to the color attachment instead of depth (see docs/architecture/overview.md).
+    // to the color attachment instead of depth (see docs/architecture/overview.md, "Viewport and swapchain").
     VkImageMemoryBarrier sceneBarrier{};
     sceneBarrier.sType             = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     sceneBarrier.oldLayout         = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
