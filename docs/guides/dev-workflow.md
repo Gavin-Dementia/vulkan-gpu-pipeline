@@ -49,8 +49,9 @@ work of its own.
   changing by name, e.g. `/doc-sort where "Shadow mapping"`.
 - **After adding, moving or renaming:** list a new document in
   `docs/README.md`. Give a new source file a topic; the doc-sort check with
-  `--unlisted` shows files without one. If `.doc-sort.toml` names the old
-  path (`map`, `many_topics`), change it there too.
+  `--unlisted` shows files without one. After a move or rename, change the
+  old path everywhere `.doc-sort.toml` names it: the document kinds,
+  `ignore`, `allow_missing`, `map` and `many_topics`.
 - **Naming:** lowercase-hyphenated file names (`dev-workflow.md`,
   `open-items.md`). Exceptions: `README.md`, `CLAUDE.md`, and
   `TECHNICAL_NOTES.md`, whose name and location are pinned by the

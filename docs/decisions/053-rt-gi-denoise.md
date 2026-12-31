@@ -8,7 +8,8 @@ a simplified SVGF (Schied et al. 2017): temporal accumulation driven by
 per-pixel motion, then a variance-guided à-trous filter. It is on by
 default whenever "Indirect diffuse: Ray traced" is active. Design:
 `docs/superpowers/specs/2026-12-20-rt-gi-denoise-design.md`. Plan:
-`docs/superpowers/plans/2026-12-20-rt-gi-denoise-phase27.md`.
+`docs/superpowers/plans/2026-12-20-rt-gi-denoise-phase27.md`
+(local, not in git).
 
 **Frame flow.** `rtGI.rgen` no longer writes `giImage_` directly. It
 writes three images owned by the new `GiDenoiser`
