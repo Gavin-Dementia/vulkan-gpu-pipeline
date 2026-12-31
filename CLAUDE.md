@@ -10,7 +10,8 @@ details live in the docs linked below.
   commit, and keep the docs current. Read it before building, verifying
   or committing.
 - **`docs/architecture/overview.md`**: read it before any non-trivial
-  rendering-pipeline change.
+  rendering-pipeline change, then the details its topic map gives for the
+  files you will change.
 
 ## Rules
 

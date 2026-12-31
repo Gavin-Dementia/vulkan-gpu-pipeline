@@ -11,7 +11,8 @@ docs/
 │   ├── setup.md           requirements, SDK, build, project layout, build problems
 │   └── dev-workflow.md    docs rules, git, safe editing, build trees, verification, tools
 ├── architecture/          how the renderer is built now
-│   ├── overview.md        modules, ownership, dependency graph, frame pipeline
+│   ├── overview.md        topic map, modules, ownership, dependency graph, frame pipeline
+│   ├── ray-tracing.md     ray tracing details (rules stay in overview.md)
 │   └── glossary.md        terms (staging buffer, SSBO, compaction, ...)
 ├── decisions/             why it is built this way (one file per numbered decision)
 │   ├── 001-framegraph-dag.md ... NNN-*.md

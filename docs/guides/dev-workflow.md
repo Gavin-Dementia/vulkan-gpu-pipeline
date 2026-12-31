@@ -34,6 +34,13 @@ work of its own.
 - **Placement:** how-to goes in `guides/`, the current design in
   `architecture/`, rationale in `decisions/`, and done/open/next in
   `planning/`. Don't put new docs loose in `docs/`.
+- **Architecture topics:** the topic map at the top of
+  [`overview.md`](../architecture/overview.md) is the only place that says
+  which files belong to which topic and where its details are. Update its
+  row when you add, move or rename a module. Topic names are fixed and
+  carry no phase number. Source comments cite `overview.md` and the topic
+  name, not a detail page. When a topic moves to its own page, the rules
+  that break rendering if ignored stay in `overview.md`.
 - **Naming:** lowercase-hyphenated file names (`dev-workflow.md`,
   `open-items.md`). Exceptions: `README.md`, `CLAUDE.md`, and
   `TECHNICAL_NOTES.md`, whose name and location are pinned by the

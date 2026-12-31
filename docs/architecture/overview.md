@@ -8,6 +8,31 @@ This document describes the high-level architecture of the renderer.
 
 ---
 
+## Topic map
+
+Find the files you are about to change, then read what the last column links
+to. A `.h` entry also covers the `.cpp` of the same name. Code comments and
+other docs cite `overview.md` plus the topic name, never a detail page's
+path, so a topic can move by changing only its row here.
+
+| Topic | Read before changing | Details |
+|---|---|---|
+| Application | `include/app/Application.h` | [Application](#application) |
+| VulkanContext | `include/vulkan/VulkanContext.h`, `include/vulkan/RenderSettings.h` | [VulkanContext](#vulkancontext) |
+| Scene simulation | `include/core/SceneSimulation.h`, `include/core/Projectile.h` | [Grid collision + scatter](#grid-collision--scatter), [Projectile](#projectile) |
+| Camera | `include/core/Camera.h` | [Camera](#camera) |
+| Mesh loading | `include/vulkan/resource/ObjLoader.h` | [ObjLoader](#objloader) |
+| Frame rendering | `include/vulkan/frame/`, `src/vulkan/frame/` | [FrameRenderer](#framerenderer), [FrameGraph](#framegraph) |
+| Lighting | `include/vulkan/lighting/SceneData.h`, `include/vulkan/texture/Material.h`, `shaders/common/pbr.glsl`, `shaders/triangle.frag` | [Lighting](#lighting), [Master texture toggle](#master-texture-toggle) |
+| Image-Based Lighting | `include/vulkan/context/IblResources.h`, `include/vulkan/descriptor/IBLDescriptor.h`, `include/vulkan/texture/VulkanCubemap.h`, `include/vulkan/texture/VulkanBRDFLut.h`, `shaders/envCapture.frag`, `shaders/irradianceConvolve.frag`, `shaders/prefilterEnv.frag`, `shaders/brdfLUT.frag`, `shaders/skybox.frag` | [Image-Based Lighting](#image-based-lighting) |
+| Shadow mapping | `include/vulkan/context/ShadowResources.h`, `include/vulkan/renderpass/VulkanShadowMap.h`, `include/vulkan/pipeline/VulkanShadowPipeline.h`, `shaders/shadow.vert` | [Shadow mapping](#shadow-mapping), [Light-frustum culling for the shadow pass](#light-frustum-culling-for-the-shadow-pass) |
+| Culling and LOD | `include/vulkan/context/CullingResources.h`, `include/vulkan/culling/Frustum.h`, `include/vulkan/descriptor/ComputeDescriptor.h`, `shaders/culling.comp`, `shaders/cullingCoarse.comp` | [Compute culling + LOD selection pipeline](#compute-culling--lod-selection-pipeline), [Hierarchical / two-stage GPU culling](#hierarchical--two-stage-gpu-culling), [Tunable LOD thresholds](#tunable-lod-thresholds) |
+| Transparency | `shaders/sortInstances.comp`, `shaders/triangle_refractive.frag` | [Transparency: alpha blending + GPU sort](#transparency-alpha-blending--gpu-sort), [Transparency shading model completion](#transparency-shading-model-completion) |
+| Viewport and swapchain | `include/vulkan/renderpass/VulkanSceneColorTarget.h`, `include/vulkan/swapchain/VulkanSwapchain.h`, `include/ui/DebugPanels.h` | [Dockable viewport](#dockable-viewport), [Live-resized viewport target](#live-resized-viewport-target), [Live-resized window / swapchain](#live-resized-window--swapchain) |
+| Ray tracing | `include/vulkan/raytracing/`, `src/vulkan/raytracing/`, `include/vulkan/context/RayTracingResources.h`, `include/vulkan/device/RayTracingFunctions.h`, `include/vulkan/resource/GroundPlane.h`, `shaders/common/pbr.glsl`, `shaders/rtDebug.rgen`, `shaders/rtDebug.rchit`, `shaders/rtDebug.rmiss`, `shaders/rtShadow.rgen`, `shaders/rtShadow.rchit`, `shaders/rtShadow.rmiss`, `shaders/rtShadowOcclusion.rmiss`, `shaders/rtGI.rgen`, `shaders/giTemporal.comp`, `shaders/giAtrous.comp`, `shaders/giResolve.comp` | [`ray-tracing.md`](ray-tracing.md) |
+
+---
+
 ## Current Architecture
 
 ```
@@ -47,7 +72,7 @@ Application                     — input polling, deltaTime, world-sim tick
                                  {visible-instance buffer, indirect draw
                                  buffer} — one pair per LOD, frustum
                                  uniform buffer, compute descriptor set
-                                 (8 bindings), compute pipeline
+                                 (20 bindings), compute pipeline
         └── FrameRenderer
             └── FrameGraph (DAG, Kahn's algorithm)
                 ├── GPUCullingPass   [Compute stage] — coarse per-cluster
@@ -152,7 +177,7 @@ before this split — see `TECHNICAL_NOTES.md` §11):
 - `initCullingResources()` — one shared object bounding-sphere buffer
   (343 entries, not duplicated per LOD), 3 parallel sets of
   {visible-instance buffer, indirect draw buffer} — one set per LOD
-  level — frustum uniform buffer, compute descriptor set (8 bindings),
+  level — frustum uniform buffer, compute descriptor set (20 bindings),
   compute pipeline. The per-LOD pairs stay in `lods_[]`; everything
   else is `culling_` (`CullingResources`, see below), created by
   `culling_.createBuffers()` before the LOD pairs and
@@ -206,7 +231,7 @@ before the per-LOD buffers (independent allocations, see
 - `IblResources` — environment/irradiance/prefiltered cubemaps, BRDF LUT,
   skybox descriptor, IBL descriptor (set 1). `bake(device, pool,
   lightDirection)` is the whole one-shot bake; `createDescriptor()` takes
-  the RT shadow/GI images, which stay in `VulkanContext` and are created
+  the RT shadow/GI images, which `RayTracingResources` owns and creates
   between the two calls. `resizeSceneTarget()` refreshes bindings 3/4
   through `ibl().descriptor().updateRtImages()`. The live
   `skyboxPipeline_` stays in `VulkanContext` with the other
@@ -229,7 +254,7 @@ before the per-LOD buffers (independent allocations, see
   instances), and `VulkanContext::writeRtDescriptors()` only forwards the
   IBL cubemaps to `rt_.writeDescriptors()`.
 
-### Grid collision + scatter (Phase 7 milestone 2)
+### Grid collision + scatter
 
 `objectBuffer_` — the same 343-entry bounding-sphere buffer
 `culling.comp` already reads every dispatch for visibility/LOD — is now
@@ -298,7 +323,7 @@ UBO/descriptor set/instance buffer (see `TECHNICAL_NOTES.md` §17); drawn
 with a plain `vkCmdDrawIndexed` inside `GeometryPass`, guarded by
 `isActive()` — no new `FrameGraph` pass.
 
-### Lighting (PBR, both milestones)
+### Lighting
 
 Cook-Torrance BRDF (GGX distribution, Smith geometry, Fresnel-Schlick),
 one directional light. Two pieces of data, two different mechanisms —
@@ -356,7 +381,7 @@ intensity/shadow-bias sliders) — `DebugPanels::draw()` (called from
 `FrameRenderer`'s `ImGuiPass`) mutates `context->settings()`
 (`RenderSettings`) directly.
 
-### Image-Based Lighting (Milestones 1-3: cubemap infra + procedural sky + diffuse irradiance + specular prefilter/BRDF LUT)
+### Image-Based Lighting
 
 Closes the roadmap's "IBL / environment lighting" gap entirely — staged
 across multiple milestones (see `TECHNICAL_NOTES.md` §33/§34/§35).
@@ -564,7 +589,7 @@ naive reuse would have introduced a silent bug.
   blanket `SHADER_WRITE → VERTEX_ATTRIBUTE_READ | INDIRECT_COMMAND_READ`,
   not scoped to specific buffers) — no new barrier needed.
 
-### Dockable viewport (Phase 11)
+### Dockable viewport
 
 The 3 debug windows (`GPU Culling Stats` / `Lighting` / `Shadow Map`) used
 to be plain `ImGui::Begin()` windows with no assigned position, cascading
@@ -612,7 +637,7 @@ static `VkViewport` split, why not Qt) behind the approach below.
   `ImGui::Image()` just scaled the existing texture to whatever size the
   panel ended up being. Live-resized as of Phase 16, see below.
 
-### Live-resized viewport target (Phase 16)
+### Live-resized viewport target
 
 Closes the fixed-resolution limitation the section above originally
 shipped with — see `TECHNICAL_NOTES.md` §36 for the full design
@@ -645,7 +670,7 @@ no debounce).
   (and the RT/GI debug textures) with `ImGui_ImplVulkan_RemoveTexture`/
   `AddTexture` against the new `VkImageView`s and clears the request.
 
-### Live-resized window / swapchain (Phase 17)
+### Live-resized window / swapchain
 
 Closes the gap Phase 16 left open — that phase made the *docked Viewport
 panel* live-resizable, but the GLFW window itself was still hard-coded
@@ -860,8 +885,9 @@ place).
   `(VisibleLOD1, IndirectLOD1)`, `(VisibleLOD2, IndirectLOD2)` at
   bindings 1–6 — plus `ObjectBuffer` (0), `FrustumData` (7, camera
   frustum), `ShadowVisible`/`ShadowIndirect` (8–9), `LightFrustumData`
-  (10), and the hierarchical-culling bindings (11–13, see below) — 14
-  bindings total in `ComputeDescriptor`
+  (10), the hierarchical-culling bindings (11–13, see below) and the
+  special-material output pairs (14–19, see "Transparency shading model
+  completion" below) — 20 bindings total in `ComputeDescriptor`
 
 ### Hierarchical / two-stage GPU culling
 
@@ -910,7 +936,7 @@ static-clustering limitation.
   "Clusters visible (camera/light): N / 64" in the "GPU Culling Stats"
   ImGui window.
 
-### Tunable LOD thresholds (Phase 12, screen-space since Phase 14)
+### Tunable LOD thresholds
 
 `culling.comp`'s LOD1/LOD2 cutoffs used to be `const float` shader
 constants (Phase 12 made them runtime-tunable `FrustumPlanes` data
@@ -977,7 +1003,7 @@ detailed the LOD1/LOD2 meshes actually are relative to each other. See
   a CPU-side default-derivation and ImGui-display change; the shader
   still just reads whatever's in `lodParams.x`/`.y`.
 
-### Transparency: alpha blending + GPU sort (Phase 21)
+### Transparency: alpha blending + GPU sort
 
 Lays the groundwork for planned future translucent materials (jelly,
 glass, liquid). See `docs/TECHNICAL_NOTES.md` §43 for the full
@@ -1023,7 +1049,7 @@ transposition (not bitonic).
   order relative to the grid. **All three closed in Phase 23** — see
   the "Transparency shading model completion" section immediately below.
 
-### Master texture toggle (Phase 22)
+### Master texture toggle
 
 See `docs/TECHNICAL_NOTES.md` §44. `MaterialPushConstants::
 metallicRoughness.z` (previously unused) is `1.0`/`0.0` for use-textures/
@@ -1038,7 +1064,7 @@ on is Phase 20's real brick material, unchanged. A new "Material"
 section in the "GPU Culling Stats" ImGui window exposes it as an
 "Enable Textures" checkbox.
 
-### Transparency shading model completion (Phase 23)
+### Transparency shading model completion
 
 Closes all three gaps Phase 21 explicitly left open. See
 `docs/TECHNICAL_NOTES.md` §45-§47 for the full designs; docs/planning/roadmap.md's
@@ -1083,160 +1109,33 @@ Phase 23 entry has the milestone-by-milestone summary.
 
 ---
 
-### Ray tracing (Phase 24: infrastructure + RT Debug view; Phase 25: RT shadows; Phase 26: one-bounce GI)
+### Ray tracing
 
-First step of the ray-traced GI direction (`docs/planning/roadmap.md`, "Next
-direction"; design in
-`docs/superpowers/specs/2026-12-04-ray-tracing-gi-design.md`). Phase 24
-builds the plumbing and a debug view; Phase 25 adds ray-traced hard
-shadows as a runtime alternative to the shadow map; Phase 26 adds
-one-bounce ray-traced diffuse GI as a runtime alternative to the
-irradiance cubemap, plus an optional ground plane.
+Details: [`ray-tracing.md`](ray-tracing.md). Breaking one of these rules
+breaks rendering, and no `static_assert` catches it:
 
-- **Device selection** (`VulkanDevice`): physical devices are scored
-  (discrete +1000, full RT support +500) instead of taking the first
-  suitable one. With RT, `VK_KHR_acceleration_structure` /
-  `VK_KHR_ray_tracing_pipeline` / `VK_KHR_deferred_host_operations` plus
-  `bufferDeviceAddress` are enabled through a `VkPhysicalDeviceFeatures2`
-  chain, and the KHR entry points are loaded into `RayTracingFunctions`
-  (`VulkanDevice::rt()`). `rayTracingSupported()` gates every RT object.
-  `RENDERER_DISABLE_RT=1` forces the non-RT path for fallback testing.
-- **Buffers**: `VulkanBuffer::create()` chains
-  `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT` whenever the usage includes
-  `SHADER_DEVICE_ADDRESS`; `deviceAddress()` returns it. Vertex/index
-  buffers take an `extraUsage` (AS build input + device address +
-  storage) only on the RT path.
-- **Acceleration structures** (`VulkanAccelerationStructure.h`): one
-  `VulkanBlas` per LOD mesh, built once in `initSceneData()`. `VulkanTlas`
-  holds a TLAS + persistently mapped instance buffer + scratch buffer
-  **per frame-in-flight slot** (`kSlots = 2`), sized for
-  `OBJECT_COUNT + 2` (projectile + ground plane), fully rebuilt every
-  frame (`PREFER_FAST_BUILD`).
-  `VulkanContext::buildRtInstances()` produces the instance list from the
-  same CPU state that feeds `objectBuffer_`: every grid instance uses
-  **LOD0's** BLAS with `translate(scene_.positions()[i]) *
-  rotateY(scene_.spinAngle())`; the projectile (while active) uses LOD2's BLAS;
-  the ground plane (while enabled, Phase 26) uses its own BLAS with
-  `translate(0, kGroundY, 0)`. `instanceCustomIndex` bits 0–15 = object
-  index (grid 0..342, projectile `OBJECT_COUNT` = 343, ground plane 344),
-  bits 16–17 = geometry-table entry (Phase 25), which Phase 26 also uses
-  as the material slot (0 grid, 2 projectile, 3 ground plane).
-- **Pipeline** (`VulkanRayTracingPipeline`): one raygen, N miss shaders,
-  one closest-hit group, with an SBT (each record padded to
-  `shaderGroupBaseAlignment`; the miss region is N records at that
-  stride). Set 0 is `RayTracingDescriptor` (binding 0 TLAS, binding 1
-  RT storage image, binding 2 geometry table, Phase 26: binding 3 GI
-  storage image, 4 environment cubemap, 5 irradiance cubemap), one set
-  per frame slot, written by `RayTracingResources::writeDescriptors()`
-  (via `VulkanContext::writeRtDescriptors()`) from
-  an `RtDescriptorResources` struct. The push range is RAYGEN-only and
-  sized per pipeline: `RtCameraPush {invView, invProj}` (128 B, RT
-  Debug), `RtShadowPush {invView, invProj, lightDir}` (144 B, RT
-  shadows) or `RtGiPush` (192 B, RT GI: + sun radiance, ground albedo,
-  frame index, rays per pixel).
-- **Geometry table** (`RayTracingResources::geometryTable_`, Phase 25): `kRtGeometryEntries`
-  (4) × `RtGeometryEntry {vertexAddr, indexAddr}` — one per LOD, plus the
-  ground plane (Phase 26) — HOST_VISIBLE | HOST_COHERENT, written once. Closest-hit picks the entry by the LOD in
-  `instanceCustomIndex` and reads triangle vertices through
-  `GL_EXT_buffer_reference` (addresses as `uvec2`, so no `shaderInt64`).
-- **Output** (`VulkanRtImage`): RGBA16F, always sized to
-  `sceneColorTarget_` (recreated in `resizeSceneTarget()`). Since Phase
-  25 it is created **unconditionally** in `initEnvironment()` — even
-  without RT — because it is also `IBLDescriptor`'s set 1 binding 3
-  (`rtShadowImage` in `pbr.glsl`), which every lit fragment shader binds.
-  `resizeSceneTarget()` recreates it and rewrites that binding. Created
-  cleared and in `SHADER_READ_ONLY_OPTIMAL`, so it's valid to sample even
-  on frames where the RT pass doesn't run. Phase 26's GI image
-  (`rt().giImage()`)
-  follows the same rules as IBL set binding 4 (`rtGiImage` in
-  `pbr.glsl`); `IBLDescriptor::updateRtImages()` rewrites both bindings
-  on resize.
-- **Frame**: `FrameRenderer::recordRayTracingPass()` runs between
-  Compute and Shadow: TLAS build → AS barrier → image to `GENERAL` →
-  `RayTracingPass` (bind, push, `vkCmdTraceRaysKHR`) → image back to
-  `SHADER_READ_ONLY_OPTIMAL`. It records nothing unless `rt().ready() &&
-  (rtDebugEnabled() || rtShadowsActive() || rtGiActive())` (all default
-  off), so by default rendering is unchanged. With RT shadows active the
-  shadow pipeline writes the RT image (it takes precedence over RT
-  Debug). With RT GI active, the GI pipeline additionally traces into the
-  GI image (disjoint images, no barrier between the two traces), and the
-  GI image joins the RT image's layout transitions.
-- **RT shadows** (Phase 25, `shaders/rtShadow*.r*`): raygen traces a
-  primary ray (closest-hit returns hit distance, world-space smooth
-  normal and a shadow-terminator-corrected origin; miss 0 returns
-  t = −1), then one hard shadow ray toward
-  `-lightDir` (`TERMINATE_ON_FIRST_HIT | SKIP_CLOSEST_HIT`, miss 1 marks
-  it lit). Image: R = visibility (1 lit / 0 occluded), G = primary hit
-  distance. `SceneData.shadowParams.w = 1` tells `pbr.glsl`'s
-  `sceneShadow()` to `texelFetch` it at `gl_FragCoord` and use R only
-  where G agrees with the fragment's own camera distance (tolerance
-  `0.02·d + 0.05`); otherwise — LOD1/LOD2 silhouettes the LOD0 TLAS
-  doesn't match, sky pixels — it falls back to `calcShadow()`. Created
-  only when `maxPushConstantsSize >= 144` (`rt().shadowsAvailable()`).
-- **RT GI** (Phase 26, `shaders/rtGI.rgen` + the RT-shadow closest-hit
-  and miss shaders): primary ray as above, then N cosine-weighted bounce
-  rays (`rtGiRaysPerPixel()`, 1–16, default 4). Miss → environment
-  cubemap; hit → `albedo_slot · (sun · NdotL · shadow-ray visibility / π
-  + irradianceMap(n))`. Image: rgb = mean (same convention as
-  `irradianceMap`), a = primary hit distance. `SceneData.lightDirection.w
-  = 1` tells `pbr.glsl`'s `sceneIrradiance()` to use it where
-  `rtDistanceAgrees()` (the shared test `sceneShadow()` also uses), and
-  the irradiance cubemap elsewhere. Created only when
-  `maxPushConstantsSize >= 192` (`rt().giAvailable()`). Since Phase 27
-  `rtGI.rgen` writes into `GiDenoiser`'s images, not into the GI image
-  directly; see the next bullet.
-- **RT GI denoiser** (Phase 27, §53, `GiDenoiser` in
-  `vulkan/raytracing/`, owned by `RayTracingResources`, RT only).
-  `rtGI.rgen` writes:
-  - `raw` (RT binding 3);
-  - `surface`: oct normal, t, instance id (binding 7);
-  - `motion`: previous pixel and distance (binding 8). It is computed
-    from the hit's object-space point and last frame's per-instance
-    transforms in `RtMotionData` (binding 6, one HOST_COHERENT buffer
-    per frame slot, filled by `FrameRenderer::updateGiDenoiseInputs()`,
-    which also decides history resets).
-
-  Right after the trace, still inside `recordRayTracingPass()`,
-  `GiDenoiser::record()` runs these compute passes:
-  - `giTemporal.comp`: reprojection, history ≤ 32, moments, variance;
-  - `giAtrous.comp` × 1–5: steps 1–16; iteration 0 also writes this
-    frame's history half;
-  - `giResolve.comp`: writes the GI image (IBL binding 4) with the
-    Phase 26 contract.
-
-  With Denoise off, only the resolve runs (a raw copy). History,
-  moments and the surface copy alternate by `frameCounter_ & 1`, not by
-  frame slot. Every denoise image is a GENERAL storage image at the
-  scene-target size, recreated with it. The GI image's final transition
-  to `SHADER_READ_ONLY` now waits on the COMPUTE stage.
-- **Ground plane** (Phase 26, `GroundPlane`): static quad at y = −11,
-  own vertex/index/instance buffers, UBO + descriptor (projectile
-  pattern) and BLAS. Drawn in GeometryPass with the opaque `pipeline_`
-  right after the skybox when `groundPlaneEnabled()` (default off); not
-  culled, not drawn into the shadow map.
-- **UI**: "Lighting" window "Shadows" combo (Shadow map / Ray traced;
-  greyed out with a reason when RT shadows are unavailable). While RT
-  shadows are active it also shows "Show shadow-map fallback (magenta)"
-  (`shadowParams.w = 2`, `pbr.glsl applyRtShadowDebug()`) and a note
-  under "Shadow Bias". Phase 26 adds an "Indirect diffuse" combo (IBL
-  irradiance / Ray traced (1 bounce)), with "GI rays/pixel" and "Show GI
-  fallback (cyan)" (`lightDirection.w = 2`) while active, and a "Ground
-  plane" checkbox with a "Ground albedo" picker. Phase 27 adds
-  "Denoise", "Denoise view" (Final / Temporal only / Raw / History length
-  / Variance; the two heatmaps go to `GiDenoiser::debugImage()`, shown
-  in the RT Debug window only), "A-trous iterations" and "Reset history"
-  under the GI controls. "RT Debug"
-  window (docked with the other debug tabs) — toggle, TLAS instance
-  count, and the RT image at the Viewport's aspect ratio. Debug shaders
-  (`shaders/rtDebug.*`) color each instance by a hash of the object index
-  (`gl_InstanceCustomIndexEXT & 0xFFFF`), projectile white; with RT
-  shadows on it shows the shadow buffer instead (captioned); with RT GI
-  on it also shows the GI buffer (raw HDR rgb) underneath; the ground
-  plane is flat grey.
-
-See `TECHNICAL_NOTES.md` §48 (infrastructure), §49 (RT shadows) and §50
-(RT GI + ground plane) for
-the reasoning behind these choices.
+- **RT may be missing.** Unless `rt().ready()`, no RT object exists and
+  nothing may touch one, except the output images `rt().image()` and
+  `rt().giImage()`.
+- **Those two images always exist and stay readable**, with or without RT:
+  every lit fragment shader binds them (IBL set 1, bindings 3/4). After
+  recreating them on a resize, rewrite the IBL bindings
+  (`updateRtImages()`) and, with RT, the RT sets (`writeRtDescriptors()`).
+- **`ready()` is not enough for RT shadows or RT GI.** Check
+  `rt().shadowsAvailable()` / `rt().giAvailable()`: their pipelines are
+  only created when the push-constant limit allows it.
+- **`instanceCustomIndex` layout:** bits 0-15 = object index, bits 16-17 =
+  geometry-table entry / material slot. All 4 entries are in use. Change
+  the C++ side and the `rt*` shaders together.
+- **Image channels are a contract with `pbr.glsl`:** RT shadows write
+  R = visibility, G = primary hit distance; the GI image is rgb =
+  irradiance, a = primary hit distance. The distance decides, per pixel,
+  whether the shader falls back to the shadow map or irradiance cubemap.
+- **Only transition images the frame rewrites.** The transition to
+  `GENERAL` starts from `UNDEFINED`, which discards the contents. The GI
+  image's transition back to readable waits on the COMPUTE stage, because
+  the denoiser's resolve pass writes it.
+- **Denoiser history alternates by `frameCounter_ & 1`**, not by frame slot.
 
 ## Current Dependency Graph
 
@@ -1445,8 +1344,9 @@ if rt().ready() && (rtDebugEnabled() || rtShadowsActive() || rtGiActive()):
    shadows are active, else RT Debug) + slot's set, push {invView,
    invProj[, lightDir]}, vkCmdTraceRaysKHR → RT image → SHADER_READ_ONLY
    (dst FRAGMENT_SHADER: GeometryPass's sceneShadow() reads it).
-   Phase 26 - with RT GI active, the GI pipeline also traces into the
-   GI image (same transitions; sceneIrradiance() reads it)
+   Phase 26/27 - with RT GI active, the GI pipeline also traces into the
+   denoiser's raw/surface/motion images, then GiDenoiser::record()
+   (compute) writes the GI image (sceneIrradiance() reads it)
         │
 Write timestamp 2 (BOTTOM_OF_PIPE) — closes the Ray Tracing interval
         │
