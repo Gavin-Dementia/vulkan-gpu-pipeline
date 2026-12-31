@@ -1,7 +1,7 @@
 # Ray-Traced Global Illumination — Design
 
 Date: 2026-12-04
-Status: Approved 2026-12-04. Phases 24-26 implemented (see `docs/roadmap.md`); Phase 27 not started
+Status: Approved 2026-12-04. Phases 24-27 implemented (see `docs/planning/roadmap.md`)
 
 ## Intent
 
@@ -68,7 +68,7 @@ is. It is not part of this roadmap and not removed.
 - Precedents to reuse: graceful feature degrade (Phase 10 timestamps), debug
   texture in an ImGui window (Phase 9 shadow map), one-frame-lag sampling of
   a previous result (Phase 23 M1 refraction copy), and adding a `PassStage`
-  (Phase 11 / `docs/setup.md` §8).
+  (Phase 11 / `docs/guides/setup.md` §8).
 
 ## Approaches considered
 
