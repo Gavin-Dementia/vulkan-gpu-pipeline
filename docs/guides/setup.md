@@ -114,7 +114,7 @@ vulkan-gpu-pipeline/
 │       ├── instance/          InstanceData (per-instance vertex attribute)
 │       ├── lighting/          SceneData.h (SceneData UBO, MaterialPushConstants)
 │       ├── particles/         empty placeholder (.gitkeep) for a future particle
-│       │                      pipeline; nothing planned in docs/planning/roadmap.md yet
+│       │                      pipeline; nothing planned in docs/planning/open-items.md yet
 │       ├── pipeline/          VulkanPipeline, VulkanComputePipeline, VulkanShadowPipeline,
 │       │                      VulkanEnvCapturePipeline, VulkanSkyboxPipeline,
 │       │                      VulkanIrradiancePipeline, VulkanPrefilterPipeline,

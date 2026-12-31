@@ -17,8 +17,8 @@ docs/
 │   ├── 001-framegraph-dag.md ... NNN-*.md
 │   └── bugs.md            bugs encountered and what they taught
 ├── planning/              what is done, open, and next
-│   ├── roadmap.md         per-phase record, refactor backlog, directions
-│   └── open-items.md      known simplifications and open items
+│   ├── roadmap.md         what was built, per phase; finished refactor backlog
+│   └── open-items.md      what is not done: open items, known simplifications, goals
 ├── superpowers/           specs/ (tracked) and plans/ (local, git-ignored)
 └── assets/                GIFs embedded in the top-level README
 ```

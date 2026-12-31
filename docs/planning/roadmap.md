@@ -1,7 +1,8 @@
 # Renderer Roadmap
 
-This document tracks the planned development stages of the project,
-updated against what was actually built (vs. originally planned).
+This document records the project's development stages: what was actually
+built, against what was originally planned. What is not done yet is in
+[`open-items.md`](open-items.md).
 
 ---
 
@@ -1272,18 +1273,7 @@ active. See `docs/TECHNICAL_NOTES.md` §53 for the full design.
 
 ## Open / not yet started
 
-- **Shadow-map "fish-scale" artifact up close** (reported 2026-12-04,
-  not fixed yet). With the camera against an instance, shadow-map shadow
-  edges show rows of rounded steps. The diagnosis: coarse texels (2048²
-  map over the whole scene, bigger after a blast) plus bilinear *depth*
-  interpolation before a manual compare, repeated by the 3×3 PCF. Still
-  to do: compare the same view with "Shadows: Ray traced". First
-  candidate fix: hardware comparison sampling (`sampler2DShadow`). Full
-  write-up: `docs/planning/open-items.md` → shadow mapping.
-
-The previous open item (LOD1/LOD2 had no real UV data, carried since
-Phase 8 milestone 2) closed in Phase 23. See that phase's note above and
-Phase 23's own entry for the full history.
+Moved to [`open-items.md`](open-items.md).
 
 ### Next direction — ray-traced global illumination
 
@@ -1313,9 +1303,6 @@ behind a toggle for A/B comparison.
 - **Phase 27 — Denoising** (Complete — see its own entry above):
   temporal accumulation with per-pixel object motion + variance-guided
   à-trous filter (simplified SVGF) for the 1–16-sample-per-pixel GI.
-- **Later extensions** (not designed yet): multi-bounce GI, RT reflections
-  replacing the prefiltered-cubemap specular term, a path-traced reference
-  mode, per-material hit groups.
 
 ### Refactor backlog
 
@@ -1427,27 +1414,8 @@ been re-tested by chance.
    - Kept on purpose: the `resource` <-> `raytracing` cycle
      (`GroundPlane` owns its BLAS), unused getters and const overloads.
 
-**Disputed item still pending:** `visibleInstanceBufferSpecial`/
-`indirectDrawBufferSpecial`'s always-on worst-case allocation - not yet
-decided whether to change; discussion ongoing.
-
 ---
 
 ## Long-term goals
 
-- Modern Vulkan architecture (in progress, core patterns established)
-- GPU-driven rendering research direction (demonstrated with working
-  culling + LOD pipeline, now including hierarchical/multi-pass culling
-  - Phase 13; neural-rendering hybrid approaches still under
-  consideration for graduate study direction)
-- PBR material model, approached incrementally: interactive objects
-  (Phase 7) first, then lighting math (Phase 8 milestone 1), then
-  texture-based materials (Phase 8 milestone 2), then full image-based
-  ambient lighting (Phase 15, complete) — a real `Material` class exists
-  now, but per-object material variation (beyond the existing
-  push-constant factors) is still future work, not a jump straight to a
-  full material system
-- Ray-traced global illumination — the active direction after Phase 23
-  (see "Next direction" under "Open / not yet started" above)
-- Foundation for future rendering experiments
-
+Moved to [`open-items.md`](open-items.md#long-term-goals).
