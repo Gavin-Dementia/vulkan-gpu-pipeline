@@ -49,7 +49,7 @@ covers (setup, architecture, design decisions, roadmap, development workflow).
 | Dockable Editor UI (ImGui docking, offscreen viewport) | ✅ |
 | Live-Resized Viewport Target | ✅ |
 | Live-Resized Window / Swapchain | ✅ |
-| Texture-based PBR Materials (albedo/normal/metallic-roughness/AO) | ✅ LOD0 only, toggle default **off** — see below |
+| Texture-based PBR Materials (albedo/normal/metallic-roughness/AO) | ✅ all 3 LODs, toggle default **off** — see below |
 | Image-Based Lighting (procedural-sky cubemap, diffuse irradiance, specular prefilter + BRDF LUT) | ✅ |
 | Alpha Blending + GPU-Sorted Transparency (odd-even transposition sort) | ✅ |
 | Refraction / IOR Shading (glass, jelly — previous-frame scene capture) | ✅ off by default — see below |
@@ -57,7 +57,7 @@ covers (setup, architecture, design decisions, roadmap, development workflow).
 | Projectile Transparent Draw-Order Interleaving | ✅ |
 | Hardware Ray Tracing Infrastructure (BLAS/TLAS, RT pipeline + SBT, "RT Debug" view) | ✅ RTX-class GPU required, view off by default — see below |
 | Ray-Traced Shadows (primary + shadow ray, shadow-map fallback at LOD silhouettes) | ✅ RTX-class GPU required, off by default — see below |
-| One-Bounce Ray-Traced Diffuse GI (irradiance-cubemap fallback) + optional ground plane | ✅ RTX-class GPU required, off by default, **very noisy until a denoiser lands** — see below |
+| One-Bounce Ray-Traced Diffuse GI (denoised, irradiance-cubemap fallback) + optional ground plane | ✅ RTX-class GPU required, off by default — see below |
 
 *Transparency: `RenderSettings::gridAlpha()` selects alpha blending,
 `refractionEnabled()`/`refractionIOR()` select real screen-space
@@ -80,11 +80,11 @@ still used wherever RT and raster disagree about the visible surface.
 Phase 26 adds one-bounce diffuse global illumination: the "Indirect
 diffuse" combo replaces the irradiance cubemap with 1-16 ray-traced
 bounce rays per pixel, and a "Ground plane" checkbox adds a red-clay floor
-whose color bleeds onto the monkeys. There is no denoising yet, so the GI
-image is severely noisy and shimmers every frame (Phase 27 is the
-denoiser). Without RT support (or with `RENDERER_DISABLE_RT=1`), every RT
+whose color bleeds onto the monkeys. Phase 27 denoises the GI (temporal
+accumulation with per-object motion, then an à-trous filter; on by default
+with RT GI), so it is noisy only while a light slider is dragged. Without RT support (or with `RENDERER_DISABLE_RT=1`), every RT
 feature is skipped, the Shadows and Indirect diffuse options are greyed
-out, and rendering is unchanged. See `docs/TECHNICAL_NOTES.md` §48-§50.*
+out, and rendering is unchanged. See `docs/TECHNICAL_NOTES.md` §48-§50 and §53.*
 
 *Textures are off by default: an "Enable Textures" checkbox (also in "GPU
 Culling Stats") switches material texture sampling on, reproducing the
@@ -112,10 +112,11 @@ Application               input polling, deltaTime, world-sim tick
             ├── GPUCullingPass  [Compute] coarse per-cluster frustum test,
             │                   then fine per-object frustum test + LOD
             │                   selection (screen-space projected size)
-            ├── RayTracingPass  [RayTracing, Phase 24-26] per-frame TLAS
-            │                   rebuild + one-bounce GI rays + RT Debug
-            │                   view or RT shadow rays (only when RT is
-            │                   available and one of them is enabled)
+            ├── RayTracingPass  [RayTracing, Phase 24-27] per-frame TLAS
+            │                   rebuild + one-bounce GI rays + GI denoiser
+            │                   (compute) + RT Debug view or RT shadow
+            │                   rays (only when RT is available and one
+            │                   of them is enabled)
             ├── ShadowPass      [Shadow, own render pass] depth-only draw
             │                   of all instances from the light's view
             ├── GeometryPass    [Graphics] skybox (procedural-sky cubemap)
