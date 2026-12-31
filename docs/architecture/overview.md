@@ -11,25 +11,27 @@ This document describes the high-level architecture of the renderer.
 ## Topic map
 
 Find the files you are about to change, then read what the last column links
-to. A `.h` entry also covers the `.cpp` of the same name. Code comments and
+to. A `.h` entry also covers the `.cpp` of the same name, and a folder such
+as `vulkan/buffer/` means both its `include/` and its `src/` side. The
+closest entry wins; a file named in two rows belongs to both. Code comments and
 other docs cite `overview.md` plus the topic name, never a detail page's
 path, so a topic can move by changing only its row here.
 
 | Topic | Read before changing | Details |
 |---|---|---|
-| Application | `include/app/Application.h` | [Application](#application) |
-| VulkanContext | `include/vulkan/VulkanContext.h`, `include/vulkan/RenderSettings.h` | [VulkanContext](#vulkancontext) |
+| Application | `include/app/Application.h`, `src/main.cpp` | [Application](#application) |
+| VulkanContext | `include/vulkan/VulkanContext.h`, `include/vulkan/RenderSettings.h`, `vulkan/core/`, `vulkan/platform/`, `vulkan/device/`, `vulkan/command/`, `vulkan/buffer/`, `include/vulkan/device/VulkanDevice.h`, `include/vulkan/buffer/VulkanBuffer.h` | [VulkanContext](#vulkancontext) |
 | Scene simulation | `include/core/SceneSimulation.h`, `include/core/Projectile.h` | [Grid collision + scatter](#grid-collision--scatter), [Projectile](#projectile) |
 | Camera | `include/core/Camera.h` | [Camera](#camera) |
 | Mesh loading | `include/vulkan/resource/ObjLoader.h` | [ObjLoader](#objloader) |
-| Frame rendering | `include/vulkan/frame/`, `src/vulkan/frame/` | [FrameRenderer](#framerenderer), [FrameGraph](#framegraph) |
-| Lighting | `include/vulkan/lighting/SceneData.h`, `include/vulkan/texture/Material.h`, `shaders/common/pbr.glsl`, `shaders/triangle.frag` | [Lighting](#lighting), [Master texture toggle](#master-texture-toggle) |
-| Image-Based Lighting | `include/vulkan/context/IblResources.h`, `include/vulkan/descriptor/IBLDescriptor.h`, `include/vulkan/texture/VulkanCubemap.h`, `include/vulkan/texture/VulkanBRDFLut.h`, `shaders/envCapture.frag`, `shaders/irradianceConvolve.frag`, `shaders/prefilterEnv.frag`, `shaders/brdfLUT.frag`, `shaders/skybox.frag` | [Image-Based Lighting](#image-based-lighting) |
-| Shadow mapping | `include/vulkan/context/ShadowResources.h`, `include/vulkan/renderpass/VulkanShadowMap.h`, `include/vulkan/pipeline/VulkanShadowPipeline.h`, `shaders/shadow.vert` | [Shadow mapping](#shadow-mapping), [Light-frustum culling for the shadow pass](#light-frustum-culling-for-the-shadow-pass) |
-| Culling and LOD | `include/vulkan/context/CullingResources.h`, `include/vulkan/culling/Frustum.h`, `include/vulkan/descriptor/ComputeDescriptor.h`, `shaders/culling.comp`, `shaders/cullingCoarse.comp` | [Compute culling + LOD selection pipeline](#compute-culling--lod-selection-pipeline), [Hierarchical / two-stage GPU culling](#hierarchical--two-stage-gpu-culling), [Tunable LOD thresholds](#tunable-lod-thresholds) |
-| Transparency | `shaders/sortInstances.comp`, `shaders/triangle_refractive.frag` | [Transparency: alpha blending + GPU sort](#transparency-alpha-blending--gpu-sort), [Transparency shading model completion](#transparency-shading-model-completion) |
-| Viewport and swapchain | `include/vulkan/renderpass/VulkanSceneColorTarget.h`, `include/vulkan/swapchain/VulkanSwapchain.h`, `include/ui/DebugPanels.h` | [Dockable viewport](#dockable-viewport), [Live-resized viewport target](#live-resized-viewport-target), [Live-resized window / swapchain](#live-resized-window--swapchain) |
-| Ray tracing | `include/vulkan/raytracing/`, `src/vulkan/raytracing/`, `include/vulkan/context/RayTracingResources.h`, `include/vulkan/device/RayTracingFunctions.h`, `include/vulkan/resource/GroundPlane.h`, `shaders/common/pbr.glsl`, `shaders/rtDebug.rgen`, `shaders/rtDebug.rchit`, `shaders/rtDebug.rmiss`, `shaders/rtShadow.rgen`, `shaders/rtShadow.rchit`, `shaders/rtShadow.rmiss`, `shaders/rtShadowOcclusion.rmiss`, `shaders/rtGI.rgen`, `shaders/giTemporal.comp`, `shaders/giAtrous.comp`, `shaders/giResolve.comp` | [`ray-tracing.md`](ray-tracing.md) |
+| Frame rendering | `include/vulkan/frame/`, `src/vulkan/frame/`, `include/ui/ImGuiLayer.h` | [FrameRenderer](#framerenderer), [FrameGraph](#framegraph) |
+| Lighting | `include/vulkan/lighting/SceneData.h`, `include/vulkan/texture/Material.h`, `shaders/common/pbr.glsl`, `shaders/triangle.frag`, `include/vulkan/texture/VulkanTexture.h`, `include/vulkan/descriptor/VulkanDescriptor.h`, `shaders/triangle.vert` | [Lighting](#lighting), [Master texture toggle](#master-texture-toggle) |
+| Image-Based Lighting | `include/vulkan/context/IblResources.h`, `include/vulkan/descriptor/IBLDescriptor.h`, `include/vulkan/texture/VulkanCubemap.h`, `include/vulkan/texture/VulkanBRDFLut.h`, `shaders/envCapture.frag`, `shaders/irradianceConvolve.frag`, `shaders/prefilterEnv.frag`, `shaders/brdfLUT.frag`, `shaders/skybox.frag`, `include/vulkan/pipeline/VulkanEnvCapturePipeline.h`, `include/vulkan/pipeline/VulkanIrradiancePipeline.h`, `include/vulkan/pipeline/VulkanPrefilterPipeline.h`, `include/vulkan/pipeline/VulkanBRDFLutPipeline.h`, `include/vulkan/pipeline/VulkanSkyboxPipeline.h`, `include/vulkan/descriptor/CubeSamplerDescriptor.h`, `shaders/fullscreenTriangle.vert` | [Image-Based Lighting](#image-based-lighting) |
+| Shadow mapping | `include/vulkan/context/ShadowResources.h`, `include/vulkan/renderpass/VulkanShadowMap.h`, `include/vulkan/pipeline/VulkanShadowPipeline.h`, `shaders/shadow.vert`, `shaders/triangle.vert` | [Shadow mapping](#shadow-mapping), [Light-frustum culling for the shadow pass](#light-frustum-culling-for-the-shadow-pass) |
+| Culling and LOD | `include/vulkan/context/CullingResources.h`, `include/vulkan/culling/Frustum.h`, `include/vulkan/descriptor/ComputeDescriptor.h`, `shaders/culling.comp`, `shaders/cullingCoarse.comp`, `include/vulkan/pipeline/VulkanComputePipeline.h`, `include/vulkan/buffer/IndirectDrawBuffer.h`, `include/vulkan/instance/InstanceData.h` | [Compute culling + LOD selection pipeline](#compute-culling--lod-selection-pipeline), [Hierarchical / two-stage GPU culling](#hierarchical--two-stage-gpu-culling), [Tunable LOD thresholds](#tunable-lod-thresholds) |
+| Transparency | `shaders/sortInstances.comp`, `shaders/triangle_refractive.frag`, `include/vulkan/pipeline/VulkanPipeline.h` | [Transparency: alpha blending + GPU sort](#transparency-alpha-blending--gpu-sort), [Transparency shading model completion](#transparency-shading-model-completion) |
+| Viewport and swapchain | `include/vulkan/renderpass/VulkanSceneColorTarget.h`, `include/vulkan/swapchain/VulkanSwapchain.h`, `include/ui/DebugPanels.h`, `include/vulkan/renderpass/VulkanRenderPass.h`, `include/vulkan/renderpass/VulkanFramebuffer.h`, `include/vulkan/renderpass/VulkanDepthBuffer.h` | [Dockable viewport](#dockable-viewport), [Live-resized viewport target](#live-resized-viewport-target), [Live-resized window / swapchain](#live-resized-window--swapchain) |
+| Ray tracing | `include/vulkan/raytracing/`, `src/vulkan/raytracing/`, `include/vulkan/context/RayTracingResources.h`, `include/vulkan/device/RayTracingFunctions.h`, `include/vulkan/resource/GroundPlane.h`, `shaders/common/pbr.glsl`, `shaders/rtDebug.rgen`, `shaders/rtDebug.rchit`, `shaders/rtDebug.rmiss`, `shaders/rtShadow.rgen`, `shaders/rtShadow.rchit`, `shaders/rtShadow.rmiss`, `shaders/rtShadowOcclusion.rmiss`, `shaders/rtGI.rgen`, `shaders/giTemporal.comp`, `shaders/giAtrous.comp`, `shaders/giResolve.comp`, `include/vulkan/device/VulkanDevice.h`, `include/vulkan/buffer/VulkanBuffer.h` | [Ray tracing](#ray-tracing) (rules), [`ray-tracing.md`](ray-tracing.md) |
 
 ---
 
